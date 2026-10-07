@@ -80,6 +80,7 @@ private:
     void worker();
     void noteAnswer(bool answered);  // self-recovery bookkeeping (worker task)
     void applyBoost();
+    void checkDisplay();  // restart the I2C bus + display if the OLED stopped answering
     [[noreturn]] void sleepNow();  // return to the idle speed when the boost has run out
     bool anySend();  // any command waiting to be sent to a light?
 

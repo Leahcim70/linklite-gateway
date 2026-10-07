@@ -48,15 +48,9 @@ static const char *MODE_NAMES[] = {"LIGHT", "BRIGHT", "TEMP", "SETUP"};
 RTC_DATA_ATTR static int rtcSelected = 0;  // selected entry survives deep sleep
 #endif
 
-void Ui::begin() {
-#if SLEEP_AFTER_S > 0
-    sel_ = rtcSelected;
-    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) wakeMask_ = esp_sleep_get_ext1_wakeup_status();
-#endif
-    touch();
-    for (int pin : BTN_PINS) pinMode(pin, PRESSED == LOW ? INPUT_PULLUP : INPUT_PULLDOWN);
-    // The OLED can be left holding SDA low if the chip was reset in the middle of a transfer (it
-    // keeps its power): clock SCL until it lets go, then send a STOP, before starting the I2C driver.
+// The OLED can be left holding SDA low if the chip was reset in the middle of a transfer (it
+// keeps its power): clock SCL until it lets go, then send a STOP, before (re)starting the I2C driver.
+static void i2cBusClear() {
     pinMode(OLED_SDA, INPUT_PULLUP);
     pinMode(OLED_SCL, OUTPUT);
     for (int i = 0; i < 16 && digitalRead(OLED_SDA) == LOW; i++) {
@@ -70,6 +64,16 @@ void Ui::begin() {
     delayMicroseconds(5);
     digitalWrite(OLED_SDA, HIGH);
     delayMicroseconds(5);
+}
+
+void Ui::begin() {
+#if SLEEP_AFTER_S > 0
+    sel_ = rtcSelected;
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) wakeMask_ = esp_sleep_get_ext1_wakeup_status();
+#endif
+    touch();
+    for (int pin : BTN_PINS) pinMode(pin, PRESSED == LOW ? INPUT_PULLUP : INPUT_PULLDOWN);
+    i2cBusClear();
     Wire.begin(OLED_SDA, OLED_SCL);
     ok_ = display.begin();
     display.setBusClock(400000);
@@ -593,6 +597,25 @@ void Ui::sleepNow() {
 }
 #endif
 
+// A transfer can time out (e.g. while Bluetooth or a flash write blocks interrupts) and leave the
+// I2C driver in an error state for good. Check that the OLED answers; if not, restart the bus and the display.
+void Ui::checkDisplay() {
+    Wire.beginTransmission(0x3C);
+    if (Wire.endTransmission() == 0) return;
+    static uint32_t lastRecover = 0;
+    if (millis() - lastRecover < 2000) return;
+    lastRecover = millis();
+    Serial.println("[i2c] screen not answering: restarting the bus");
+    Wire.end();
+    i2cBusClear();
+    Wire.begin(OLED_SDA, OLED_SCL);
+    ok_ = display.begin();
+    display.setBusClock(400000);
+    display.setContrast(OLED_CONTRAST);
+    display.setPowerSave(screenOn_ ? 0 : 1);
+    dirty_ = true;
+}
+
 void Ui::wake() {
     boost(CPU_BOOST_MS);
     touch();
@@ -606,7 +629,9 @@ void Ui::wake() {
 void Ui::raw() {
     Serial.printf("Buttons (pressed = %s):", PRESSED == LOW ? "LOW" : "HIGH");
     for (int i = 0; i < 4; i++) Serial.printf("  K%d(GPIO%d)=%d", i + 1, BTN_PINS[i], digitalRead(BTN_PINS[i]));
-    Serial.printf("  OLED %s\n", ok_ ? "ok" : "not found");
+    Wire.beginTransmission(0x3C);
+    int err = Wire.endTransmission();  // 0 = the OLED answers on the I2C bus
+    Serial.printf("  OLED %s; I2C probe error %d; CPU %lu MHz\n", ok_ ? "ok" : "not found", err, (unsigned long)getCpuFrequencyMhz());
 }
 
 void Ui::loop() {
@@ -711,6 +736,7 @@ void Ui::loop() {
     } else if (dirty_ && now - lastDraw > 30) {
         lastDraw = now;
         dirty_ = false;
+        checkDisplay();
         draw();
     }
 }
@@ -725,6 +751,7 @@ bool Ui::busy() { return false; }
 void Ui::sleepNow() { for (;;) delay(1000); }
 void Ui::boost(uint32_t, uint32_t) {}
 void Ui::applyBoost() {}
+void Ui::checkDisplay() {}
 bool Ui::anySend() { return false; }
 void Ui::noteAnswer(bool) {}
 void Ui::worker() {}
