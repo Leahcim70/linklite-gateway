@@ -20,6 +20,8 @@
 #define CPU_MHZ 80
 #endif
 
+RTC_DATA_ATTR static uint16_t resetCounts[16];  // restarts per reason (survives restarts, not power-off)
+
 MeshController controller;
 Ui ui(controller);
 bool allOn = true;  // last "all lights" command; refreshed from Light 1 on connect
@@ -238,14 +240,36 @@ void setup() {
     uint32_t start = millis();
     bool woke = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;  // from deep sleep: be fast
     while (!woke && !Serial && millis() - start < 3000) delay(10);  // let the USB console attach
-    Serial.printf("[boot] start, reset reason %d (1=power 3=sw 4=panic 5=int-wdt 6=task-wdt 7=wdt 15=brownout)\n", (int)esp_reset_reason());
+    Serial.printf("[boot] start, reset reason %d\n", (int)esp_reset_reason());
     pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
+    {
+        int r = (int)esp_reset_reason();
+        if (r >= 0 && r < 16 && resetCounts[r] < 65535) resetCounts[r]++;
+    }
     ui.begin();
     if (!controller.begin()) Serial.println("Storage failed to start!");
     Serial.printf("Linklite remote: %u light(s) stored. Type 'help'.\n", (unsigned)controller.store().lights.size());
 }
 
+// Why did the chip (re)start? Printed again a little after boot, when a USB console has re-attached, with
+// a count per reason that survives restarts (not power-offs): panic/watchdog/brownout mean a real fault.
+
+static void reportBoot() {
+    static bool done = false;
+    if (done || millis() < 2500) return;
+    done = true;
+    static const char *names[] = {"unknown", "power-on", "external pin", "software", "PANIC (crash)", "interrupt watchdog",
+                                  "task watchdog", "other watchdog", "deep-sleep wake", "BROWNOUT (power dip)", "sdio"};
+    int r = (int)esp_reset_reason();
+    if (r < 0 || r > 10) r = 0;
+    Serial.printf("[boot] reason: %s; counts since power-on:", names[r]);
+    for (int i = 0; i <= 10; i++)
+        if (resetCounts[i]) Serial.printf(" %s=%u", names[i], resetCounts[i]);
+    Serial.println();
+}
+
 void loop() {
+    reportBoot();
     static String line;
     while (Serial.available()) {
         char c = Serial.read();
