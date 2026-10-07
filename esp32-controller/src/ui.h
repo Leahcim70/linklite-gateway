@@ -28,6 +28,15 @@
 #define VERIFY_SYNC 1
 #endif
 
+// Board LED (a WS2812 RGB LED, e.g. GPIO48 on the S3 Super Mini): switched off at boot and before sleep.
+// Build setting -DLED_PIN=48; leave it undefined for boards without such an LED. (A plain power LED wired
+// to the supply cannot be switched off by software: remove it on the board.)
+inline void boardLedOff() {
+#ifdef LED_PIN
+    neopixelWrite(LED_PIN, 0, 0, 0);
+#endif
+}
+
 class Ui {
 public:
     explicit Ui(MeshController &controller) : c_(controller) {}

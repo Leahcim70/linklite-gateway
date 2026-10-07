@@ -236,6 +236,7 @@ void toggleAll() {
 
 void setup() {
     setCpuFrequencyMhz(CPU_MHZ);
+    boardLedOff();
     Serial.begin(115200);
     uint32_t start = millis();
     bool woke = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;  // from deep sleep: be fast

@@ -570,6 +570,7 @@ void Ui::sleepNow() {
     display.clearBuffer();
     display.sendBuffer();
     display.setPowerSave(1);
+    boardLedOff();
     uint64_t mask = 0;
     for (int pin : BTN_PINS) mask |= 1ULL << pin;
     for (uint32_t t = millis(); millis() - t < 5000;) {  // a held button would wake us at once
