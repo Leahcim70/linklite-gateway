@@ -7,6 +7,15 @@ in about a second.
 
 > Unofficial and not affiliated with Tuya or Linklite. See [Disclaimer](#disclaimer).
 
+## Why this exists
+
+The light came with **no remote**: brightness and colour temperature can only be changed from a phone app, so every
+adjustment meant unlocking the phone, opening the app and **waiting for it to connect**. This project replaces that
+with a physical remote that reacts immediately. It was built by reverse engineering how the app talks to the light,
+by recording and decoding the app's own Bluetooth traffic on a rooted phone, then optimising the connection from about
+9.5 s to about 1 s so a battery remote can sleep between presses.
+**Read the whole story: [docs/STORY.md](docs/STORY.md).**
+
 ## Features
 
 - **Pairs and removes lights** on its own Bluetooth SIG mesh network, from the screen or a USB console.
@@ -85,6 +94,7 @@ The battery build is asleep (off USB) almost all the time: to flash it, hold **B
 
 ## Documentation
 
+- [docs/STORY.md](docs/STORY.md): why this exists, how it was reverse engineered, the battery plan, what is left to do.
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): how the lights speak (mesh provisioning, Tuya commands, GATT quirks).
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): architecture, console commands, measurements, lessons learned, ideas.
 - [firmware/README.md](firmware/README.md): firmware internals and USB console.
