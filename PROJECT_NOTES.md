@@ -109,6 +109,12 @@ paired on hardware, controlled from the screen, tested.
   if asked for in the connection request itself (`setConnectionParams` before `connect`); the saved
   address must be stored as text (the byte array came out reversed). `reconnect` console command
   prints the stage timings.
+- **Fast path for deep sleep** (measured 2026-10-07): after one full connect the remote remembers the
+  light's data-in attribute handle. Next time it connects without MTU exchange, discovery or
+  subscription (~0.2-0.5 s) and writes the command straight to that handle (2 ms): the light obeyed
+  (verified by reading its state afterwards). Replies (state reads, verification) need the full setup,
+  done lazily by `ensureReady()` (~1.7 s). The battery build therefore sets `-DVERIFY_SYNC=0` and does
+  no connect-time probes. `fire on|off N` console command = a button press, with timing.
 - One unexplained outage (light ignored all commands until both devices were power-cycled).
 
 ## Not done yet / limitations

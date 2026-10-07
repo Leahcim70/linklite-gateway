@@ -78,12 +78,14 @@ void Ui::userChanged(Cache *k, bool power, bool bright, bool temp) {
     k->sendPower |= power;
     k->sendBright |= bright;
     k->sendTemp |= temp;
+#if VERIFY_SYNC
     k->verifyPower |= power;
     k->verifyBright |= bright;
     k->verifyTemp |= temp;
     k->retries = 0;
-    k->known = true;
     k->verifyAt = millis() + 1500;
+#endif
+    k->known = true;
     saveAt_ = millis() + 3000;  // remember it (debounced)
 }
 
@@ -171,7 +173,7 @@ void Ui::worker() {
                 MeshController::Guard g(c_);
                 bool linked = c_.ensureConnected();
                 for (const Light &l : c_.store().lights) {
-                    if (linked) cache(l.number)->probe = true;  // which lights answer?
+                    if (linked && SLEEP_AFTER_S == 0) cache(l.number)->probe = true;  // which lights answer? (not in the battery build)
                     else cache(l.number)->online = false;
                 }
             }

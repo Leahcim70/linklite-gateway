@@ -22,6 +22,12 @@
 #define SLEEP_AFTER_S 0
 #endif
 
+// Check ~1.5 s after each change that the light followed (needs the light's replies, so a longer wake).
+// The battery build turns it off (-DVERIFY_SYNC=0): the remote just sends and goes back to sleep.
+#ifndef VERIFY_SYNC
+#define VERIFY_SYNC 1
+#endif
+
 class Ui {
 public:
     explicit Ui(MeshController &controller) : c_(controller) {}

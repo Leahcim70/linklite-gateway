@@ -186,6 +186,14 @@ void handleCommand(String line) {
         Serial.printf("%d devices, %d mesh advertisement(s)\n", r.getCount(), found);
         scan->setActiveScan(true);
         scan->clearResults();
+    } else if (cmd == "fire") {  // fire on|off N: like a button press (connect if needed, send, do not wait for a reply)
+        int sp = arg2.indexOf(' ');
+        String which = sp < 0 ? arg2 : arg2.substring(0, sp);
+        Light *l = store.light(which.toInt());
+        if (!l) return (void)Serial.println("fire on|off N");
+        uint32_t t0 = millis();
+        bool ok = controller.setPower(*l, arg1 == "on", false);
+        Serial.printf("fired %s to Light %d: %s in %lu ms\n", arg1.c_str(), l->number, ok ? "sent" : "FAILED", (unsigned long)(millis() - t0));
     } else if (cmd == "reconnect") {
         controller.reconnectTimed();
     } else if (cmd == "advpower") {  // advpower <hex dst> on|off

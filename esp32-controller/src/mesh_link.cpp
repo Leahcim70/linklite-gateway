@@ -5,6 +5,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
+#include <Preferences.h>
+
 #include <algorithm>
 
 namespace {
@@ -41,6 +43,7 @@ void onNotify(NimBLERemoteCharacteristic *, uint8_t *data, size_t len, bool) {
 void MeshLink::begin() {
     NimBLEDevice::init("");
     NimBLEDevice::setPower(BLE_TX_DBM);
+    loadCache();
     NimBLEDevice::setMTU(185);
     chunks = xQueueCreate(48, sizeof(Chunk));
 }
@@ -85,13 +88,13 @@ bool MeshLink::findProxy(const uint8_t networkId[8], uint32_t ms, FoundDevice &o
     return found;
 }
 
-bool MeshLink::connect(const NimBLEAddress &address, uint32_t timeoutMs) {
+bool MeshLink::connect(const NimBLEAddress &address, uint32_t timeoutMs, bool exchangeMTU) {
     disconnect();
     if (client_ == nullptr) client_ = NimBLEDevice::createClient();
     client_->setConnectTimeout(timeoutMs);
     client_->setConnectionParams(6, 12, 0, 400);  // ask for a fast link in the connection request itself
     uint32_t t0 = millis();
-    if (!client_->connect(address)) return false;
+    if (!client_->connect(address, true, false, exchangeMTU)) return false;
     uint32_t t1 = millis();
     client_->updateConnParams(6, 12, 0, 400);  // fastest link while setting up; relaxed afterwards
     // No full service discovery: findCharacteristic asks for just the services we need (a refresh would
@@ -149,11 +152,58 @@ bool MeshLink::connectProvisioning(const NimBLEAddress &address) {
     return true;
 }
 
+void MeshLink::loadCache() {
+    Preferences p;
+    if (!p.begin("link", true)) return;
+    cachedIn_ = p.getUShort("hin", 0);
+    cachedAddr_ = p.getString("hadr", "").c_str();
+    p.end();
+}
+
+void MeshLink::saveCache() {
+    Preferences p;
+    if (!p.begin("link", false)) return;
+    p.putUShort("hin", cachedIn_);
+    p.putString("hadr", cachedAddr_.c_str());
+    p.end();
+}
+
+bool MeshLink::writeIn(const uint8_t *data, size_t len) {
+    if (in_ != nullptr) return in_->writeValue(data, len, false);
+    if (inHandle_ == 0 || client_ == nullptr) return false;
+    return ble_gattc_write_no_rsp_flat(client_->getConnHandle(), inHandle_, data, len) == 0;
+}
+
+bool MeshLink::hasFastPath(const NimBLEAddress &address) { return cachedIn_ != 0 && cachedAddr_ == address.toString(); }
+
+bool MeshLink::connectProxyFast(const NimBLEAddress &address, uint32_t timeoutMs) {
+    if (!hasFastPath(address) || !connect(address, timeoutMs, false)) return false;
+    in_ = nullptr;
+    inHandle_ = cachedIn_;  // write to this handle directly
+    return true;
+}
+
+bool MeshLink::completeSetup() {
+    if (in_ != nullptr) return true;
+    if (!connected()) return false;
+    if (!useCharacteristics(PROXY_IN, PROXY_OUT)) return false;  // discovery + subscribe, as in a normal connect
+    inHandle_ = 0;
+    return true;
+}
+
 bool MeshLink::connectProxy(const NimBLEAddress &address, uint32_t timeoutMs) {
     if (!connect(address, timeoutMs)) return false;
     uint32_t t = millis();
     bool chars = useCharacteristics(PROXY_IN, PROXY_OUT);
     Serial.printf("[conn] subscribe %lu ms\n", (unsigned long)(millis() - t));
+    if (chars && in_ != nullptr) {  // remember where the data-in characteristic is, for the fast path
+        std::string addr = address.toString();
+        if (cachedIn_ != in_->getHandle() || cachedAddr_ != addr) {
+            cachedIn_ = in_->getHandle();
+            cachedAddr_ = addr;
+            saveCache();
+        }
+    }
     if (!chars) {
         disconnect();
         return false;
@@ -163,11 +213,12 @@ bool MeshLink::connectProxy(const NimBLEAddress &address, uint32_t timeoutMs) {
 
 bool MeshLink::switchToProxy() { return connected() && useCharacteristics(PROXY_IN, PROXY_OUT); }
 
-bool MeshLink::connected() { return client_ != nullptr && client_->isConnected() && in_ != nullptr; }
+bool MeshLink::connected() { return client_ != nullptr && client_->isConnected() && (in_ != nullptr || inHandle_ != 0); }
 
 void MeshLink::disconnect() {
     if (client_ != nullptr && client_->isConnected()) client_->disconnect();
     in_ = nullptr;
+    inHandle_ = 0;
 }
 
 bool MeshLink::advertise(const uint8_t *networkPdu, size_t len, uint32_t ms, uint8_t adType) {
@@ -198,13 +249,13 @@ bool MeshLink::send(uint8_t type, const uint8_t *pdu, size_t len) {
     if (len <= chunk) {
         buf[0] = type;
         memcpy(buf + 1, pdu, len);
-        return in_->writeValue(buf, len + 1, false);
+        return writeIn(buf, len + 1);
     }
     for (size_t off = 0; off < len; off += chunk) {  // SAR: first, continuation..., last
         size_t n = std::min(chunk, len - off);
         buf[0] = (off == 0 ? 0x40 : (off + n >= len ? 0xC0 : 0x80)) | type;
         memcpy(buf + 1, pdu + off, n);
-        if (!in_->writeValue(buf, n + 1, false)) return false;
+        if (!writeIn(buf, n + 1)) return false;
     }
     return true;
 }

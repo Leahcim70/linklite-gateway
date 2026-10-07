@@ -234,13 +234,32 @@ bool MeshController::reconnectTimed() {
     return ok;
 }
 
+bool MeshController::ensureReady() {
+    if (!ensureConnected()) return false;
+    if (link_.subscribed()) return true;
+    uint32_t t = millis();
+    if (!link_.completeSetup()) {
+        link_.disconnect();
+        return false;
+    }
+    sendProxyFilter();
+    Serial.printf("[conn] setup completed in background (%lu ms)\n", (unsigned long)(millis() - t));
+    return true;
+}
+
 bool MeshController::ensureConnected() {
     if (link_.connected()) return true;
     if (useAdv_) return false;  // advertising mode: never connect
     if (store_.lights.empty()) return false;
     if (lastProxy.valid) {
         uint32_t t = millis();
-        if (link_.connectProxy(NimBLEAddress(std::string(lastProxy.text), lastProxy.type), 3000)) {
+        NimBLEAddress known(std::string(lastProxy.text), lastProxy.type);
+        if (link_.hasFastPath(known)) {  // connect only: the first command can go out at once; replies are set up later
+            if (link_.connectProxyFast(known, 3000)) {
+                Serial.printf("[conn] fast connect (%lu ms; %lu ms since boot)\n", (unsigned long)(millis() - t), (unsigned long)millis());
+                return true;
+            }
+        } else if (link_.connectProxy(known, 3000)) {
             sendProxyFilter();
             Serial.printf("Connected directly (%lu ms; %lu ms since boot)\n", (unsigned long)(millis() - t), (unsigned long)millis());
             return true;
@@ -273,7 +292,7 @@ bool MeshController::ensureConnected() {
 // ------------------------------------------------------------------ control --
 
 bool MeshController::setDp(const Light &light, const uint8_t *item, size_t itemLen, uint8_t dp, uint32_t value, bool confirm) {
-    if (!useAdv_ && !ensureConnected()) return false;
+    if (!useAdv_ && !(confirm ? ensureReady() : ensureConnected())) return false;  // only a confirmed command needs replies
     uint8_t payload[11];
     memcpy(payload, TUYA_DP_SET, 3);
     payload[3] = 0x01;
@@ -319,7 +338,7 @@ bool MeshController::setTemperature(const Light &light, int kelvin, bool confirm
 
 bool MeshController::getState(const Light &light, LightState &out, uint32_t timeoutMs) {
     out = LightState();
-    if (!ensureConnected()) return false;
+    if (!ensureReady()) return false;
     const uint8_t ids[] = {DP_POWER, DP_BRIGHTNESS, DP_TEMPERATURE};
     uint8_t payload[3 + 2 + sizeof(ids)];
     memcpy(payload, TUYA_DP_GET, 3);

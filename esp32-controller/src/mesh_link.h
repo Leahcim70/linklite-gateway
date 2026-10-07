@@ -32,6 +32,13 @@ public:
     // Connect for provisioning (Mesh Provisioning characteristics) or as a proxy client.
     bool connectProvisioning(const NimBLEAddress &address);
     bool connectProxy(const NimBLEAddress &address, uint32_t timeoutMs = 10000);
+    // Fast path: connect and write to the remembered "data in" handle at once (no MTU exchange, no
+    // discovery, no subscription): a command can go out right after the link is up. Needs a full
+    // connectProxy() to the same light once before (it remembers the handle). Replies need completeSetup().
+    bool hasFastPath(const NimBLEAddress &address);
+    bool connectProxyFast(const NimBLEAddress &address, uint32_t timeoutMs);
+    bool completeSetup();                 // discover + subscribe after a fast connect (needed for replies)
+    bool subscribed() const { return in_ != nullptr; }
     // After provisioning: keep the same connection and switch to the proxy characteristics.
     bool switchToProxy();
 
@@ -48,10 +55,16 @@ public:
     bool recv(uint8_t &type, Bytes &pdu, uint32_t timeoutMs);
 
 private:
-    bool connect(const NimBLEAddress &address, uint32_t timeoutMs = 10000);
+    bool connect(const NimBLEAddress &address, uint32_t timeoutMs = 10000, bool exchangeMTU = true);
     NimBLERemoteCharacteristic *findCharacteristic(uint16_t uuid);
     bool useCharacteristics(uint16_t inUuid, uint16_t outUuid);
 
+    bool writeIn(const uint8_t *data, size_t len);  // to the data-in characteristic (object or raw handle)
+    void loadCache();
+    void saveCache();
+    uint16_t inHandle_ = 0;      // raw handle in use after a fast connect
+    uint16_t cachedIn_ = 0;      // remembered data-in handle ...
+    std::string cachedAddr_;     // ... of this light
     NimBLEClient *client_ = nullptr;
     NimBLERemoteCharacteristic *in_ = nullptr;
     Bytes sar_;

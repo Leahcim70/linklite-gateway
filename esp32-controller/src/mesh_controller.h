@@ -38,6 +38,9 @@ public:
     // Connect through the nearest light of the network (lights relay for each other).
     bool ensureConnected();
     bool connected() { return link_.connected(); }
+    bool subscribed() { return link_.subscribed(); }
+    // Connected AND able to receive the lights' replies (finishes the setup after a fast connect).
+    bool ensureReady();
     void forgetProxy();
     void loadProxy();
     void saveProxy();
