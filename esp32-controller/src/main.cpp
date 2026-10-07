@@ -162,6 +162,11 @@ void handleCommand(String line) {
                           (unsigned)d->getServiceData(NimBLEUUID((uint16_t)0x1827)).size());
         }
         scan->clearResults();
+    } else if (cmd == "boost") {
+        ui.boost(1500);
+        Serial.printf("CPU %lu MHz (boosted)\n", (unsigned long)getCpuFrequencyMhz());
+    } else if (cmd == "cpu") {
+        Serial.printf("CPU %lu MHz\n", (unsigned long)getCpuFrequencyMhz());
     } else if (cmd == "stats") {
         Serial.printf("rx: %lu PDUs, %lu mesh messages accepted, %lu other; connected=%d; seq %lu\n", (unsigned long)controller.rxPdus,
                       (unsigned long)controller.rxAccepted, (unsigned long)controller.rxOther, controller.connected(), (unsigned long)0);

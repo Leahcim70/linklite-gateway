@@ -24,6 +24,8 @@ public:
     void touch() { lastActivity_ = millis(); }  // user did something: restart the idle timer
     uint32_t idleMs() const { return millis() - lastActivity_; }
     void wake();  // screen on
+    // Run the CPU faster for `ms` (it idles at CPU_MHZ to save power and heat).
+    void boost(uint32_t ms, uint32_t mhz = 0);
     bool screenOn() const { return screenOn_; }
 
 private:
@@ -62,6 +64,7 @@ private:
     static void workerEntry(void *self);
     void worker();
     void noteAnswer(bool answered);  // self-recovery bookkeeping (worker task)
+    void applyBoost();  // return to the idle speed when the boost has run out
     bool anySend();  // any command waiting to be sent to a light?
 
     MeshController &c_;
@@ -81,6 +84,7 @@ private:
     int silentReads_ = 0;
     uint32_t lastRecover_ = 0;
     int onlineCount();
+    uint32_t boostUntil_ = 0;  // 0 = running at the idle speed
     uint32_t saveAt_ = 0;  // when to write the state to flash (0 = nothing to save)
     volatile bool wantConnect_ = false;
     volatile bool sendFailed_ = false;

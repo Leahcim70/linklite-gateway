@@ -22,6 +22,19 @@ static const int PRESSED = LOW;
 #define OLED_CONTRAST 100  // 0-255
 #endif
 
+#ifndef CPU_MHZ
+#define CPU_MHZ 80  // idle speed (keep in sync with main.cpp)
+#endif
+#ifndef CPU_BOOST_MHZ
+#define CPU_BOOST_MHZ 160  // briefly after a button press
+#endif
+#ifndef CPU_BOOST_MS
+#define CPU_BOOST_MS 1500
+#endif
+#ifndef CPU_PAIR_MHZ
+#define CPU_PAIR_MHZ 240  // pairing does elliptic-curve maths
+#endif
+
 static const uint32_t LONG_MS = 700;      // long press
 static const uint32_t REPEAT_DELAY = 400; // hold -> repeat for -/+
 static const uint32_t REPEAT_MS = 120;
@@ -369,6 +382,7 @@ void Ui::allPower() {
 }
 
 void Ui::doAdd() {
+    boost(120000, CPU_PAIR_MHZ);  // full speed while pairing
     MeshController::Guard guard(c_);  // pairing owns Bluetooth: the worker waits
     message("Searching...", "light in pairing mode");
     std::vector<FoundDevice> found = c_.scanNew();
@@ -395,6 +409,7 @@ void Ui::doAdd() {
     }
     noteAt_ = millis();
     dirty_ = true;
+    boostUntil_ = millis() + 500;  // pairing done: back to the idle speed shortly
 }
 
 int Ui::removeTarget() {
@@ -490,7 +505,22 @@ void Ui::onButton(int index, bool longPress, bool repeat) {
     }
 }
 
+void Ui::boost(uint32_t ms, uint32_t mhz) {
+    if (mhz == 0) mhz = CPU_BOOST_MHZ;
+    if (mhz > ESP.getCpuFreqMHz()) setCpuFrequencyMhz(mhz);
+    boostUntil_ = max(millis() + ms, boostUntil_ ? boostUntil_ : 0);
+    if (boostUntil_ == 0) boostUntil_ = 1;
+}
+
+void Ui::applyBoost() {
+    if (boostUntil_ && (int32_t)(millis() - boostUntil_) >= 0) {
+        boostUntil_ = 0;
+        setCpuFrequencyMhz(CPU_MHZ);
+    }
+}
+
 void Ui::wake() {
+    boost(CPU_BOOST_MS);
     touch();
     if (screenOn_) return;
     screenOn_ = true;
@@ -542,6 +572,7 @@ void Ui::loop() {
         saveAt_ = 0;
         saveState();
     }
+    applyBoost();
     if (sendFailed_) {
         sendFailed_ = false;
         note_ = "Light not reachable";
@@ -606,6 +637,8 @@ void Ui::begin() {}
 void Ui::loop() {}
 void Ui::wake() {}
 void Ui::workerEntry(void *) {}
+void Ui::boost(uint32_t, uint32_t) {}
+void Ui::applyBoost() {}
 bool Ui::anySend() { return false; }
 void Ui::noteAnswer(bool) {}
 void Ui::worker() {}
