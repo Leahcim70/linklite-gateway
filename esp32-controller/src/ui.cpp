@@ -258,7 +258,7 @@ void Ui::worker() {
                 if (haveLights && !c_.connected() && now - lastReconnect_ > 10000) {  // link dropped: reconnect
                     lastReconnect_ = now;
                     wantConnect_ = true;
-                } else if (haveLights && c_.connected() && now - lastProbe_ > 20000) {
+                } else if (haveLights && screenOn_ && c_.connected() && now - lastProbe_ > 20000) {  // only while the screen is on
                     lastProbe_ = now;  // one light per round: who is still reachable?
                     const auto &ls = c_.store().lights;
                     cache(ls[probeIdx_++ % ls.size()].number)->probe = true;
@@ -494,6 +494,7 @@ void Ui::wake() {
     touch();
     if (screenOn_) return;
     screenOn_ = true;
+    lastProbe_ = 0;  // radio was quiet while the screen was off: check the lights now
     display.setPowerSave(0);
     dirty_ = true;
 }
