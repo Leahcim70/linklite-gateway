@@ -1,5 +1,7 @@
 #include "mesh_controller.h"
 
+#include <Preferences.h>
+
 #include <esp_random.h>
 
 #include <map>
@@ -56,6 +58,14 @@ void parseDps(const Bytes &p, size_t start, std::map<int, uint32_t> &out) {
 
 }  // namespace
 
+// Address of the light we last connected through; survives deep sleep so a wake-up can
+// connect directly instead of scanning first.
+RTC_DATA_ATTR static struct {
+    bool valid;
+    uint8_t type;
+    char text[18];  // "aa:bb:cc:dd:ee:ff": text avoids any byte-order mix-up
+} lastProxy;
+
 bool MeshController::begin() {
     mutex_ = xSemaphoreCreateMutex();
     Serial.println("[boot] storage...");
@@ -64,6 +74,7 @@ bool MeshController::begin() {
     core_.setKeys(store_.netKey, store_.appKey, store_.ivIndex);
     Serial.println("[boot] bluetooth...");
     link_.begin();
+    if (!lastProxy.valid) loadProxy();
     Serial.println("[boot] ready");
     return true;
 }
@@ -157,13 +168,6 @@ bool MeshController::sendProxyFilter() {
     return link_.send(PDU_PROXY_CONFIG, core_.buildProxyFilterAcceptAll(store_.src, store_.nextSeq()));
 }
 
-// Address of the light we last connected through; survives deep sleep so a wake-up can
-// connect directly instead of scanning first.
-RTC_DATA_ATTR static struct {
-    bool valid;
-    uint8_t type;
-    uint8_t val[6];
-} lastProxy;
 
 void MeshController::setAdvMode(bool on, uint32_t ms) {
     useAdv_ = on;
@@ -195,7 +199,40 @@ bool MeshController::advTest(uint32_t ms) {
     return link_.advertise(name, sizeof(name), ms, 0x09);
 }
 
+// The last light's address is also kept in flash, so a power-up (not just a deep-sleep wake) can connect directly.
+void MeshController::loadProxy() {
+    Preferences p;
+    if (!p.begin("link", true)) return;
+    uint8_t buf[19];
+    if (p.getBytesLength("proxy2") == sizeof(buf) && p.getBytes("proxy2", buf, sizeof(buf)) == sizeof(buf)) {
+        lastProxy.type = buf[0];
+        memcpy(lastProxy.text, buf + 1, 18);
+        lastProxy.text[17] = 0;
+        lastProxy.valid = true;
+    }
+    p.end();
+}
+
+void MeshController::saveProxy() {
+    Preferences p;
+    if (!p.begin("link", false)) return;
+    uint8_t buf[19] = {lastProxy.type};
+    memcpy(buf + 1, lastProxy.text, 18);
+    uint8_t old[19];
+    if (p.getBytes("proxy2", old, sizeof(old)) != sizeof(old) || memcmp(old, buf, sizeof(buf)) != 0) p.putBytes("proxy2", buf, sizeof(buf));
+    p.end();
+}
+
 void MeshController::forgetProxy() { lastProxy.valid = false; }
+
+bool MeshController::reconnectTimed() {
+    link_.disconnect();
+    delay(2000);  // like a sleep: the light starts advertising again
+    uint32_t t = millis();
+    bool ok = ensureConnected();
+    Serial.printf("[conn] total %lu ms, %s\n", (unsigned long)(millis() - t), ok ? "connected" : "FAILED");
+    return ok;
+}
 
 bool MeshController::ensureConnected() {
     if (link_.connected()) return true;
@@ -203,16 +240,19 @@ bool MeshController::ensureConnected() {
     if (store_.lights.empty()) return false;
     if (lastProxy.valid) {
         uint32_t t = millis();
-        if (link_.connectProxy(NimBLEAddress(lastProxy.val, lastProxy.type), 3000)) {
+        if (link_.connectProxy(NimBLEAddress(std::string(lastProxy.text), lastProxy.type), 3000)) {
             sendProxyFilter();
-            delay(100);
-            Serial.printf("Connected directly (%lu ms)\n", (unsigned long)(millis() - t));
+            Serial.printf("Connected directly (%lu ms; %lu ms since boot)\n", (unsigned long)(millis() - t), (unsigned long)millis());
             return true;
         }
+        Serial.printf("[conn] direct connect failed after %lu ms: scanning\n", (unsigned long)(millis() - t));
         lastProxy.valid = false;  // moved, off, or busy: scan instead
     }
     FoundDevice proxy;
-    if (!link_.findProxy(core_.networkId(), 5000, proxy)) {
+    uint32_t tScan = millis();
+    bool seen = link_.findProxy(core_.networkId(), 5000, proxy);
+    Serial.printf("[conn] scan %lu ms\n", (unsigned long)(millis() - tScan));
+    if (!seen) {
         Serial.println("No light of the network found (powered? another controller connected?)");
         return false;
     }
@@ -222,9 +262,10 @@ bool MeshController::ensureConnected() {
     }
     lastProxy.valid = true;
     lastProxy.type = proxy.address.getType();
-    memcpy(lastProxy.val, proxy.address.getVal(), 6);
+    strncpy(lastProxy.text, proxy.address.toString().c_str(), sizeof(lastProxy.text) - 1);
+    lastProxy.text[sizeof(lastProxy.text) - 1] = 0;
+    saveProxy();
     sendProxyFilter();
-    delay(100);
     Serial.printf("Connected via %s\n", proxy.address.toString().c_str());
     return true;
 }

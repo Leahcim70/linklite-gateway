@@ -3,6 +3,10 @@
 #ifdef OLED_SDA
 #include <U8g2lib.h>
 #include <Preferences.h>
+#if SLEEP_AFTER_S > 0
+#include <driver/rtc_io.h>
+#include <esp_sleep.h>
+#endif
 #include <Wire.h>
 
 #ifdef OLED_SH1106
@@ -40,7 +44,15 @@ static const uint32_t REPEAT_DELAY = 400; // hold -> repeat for -/+
 static const uint32_t REPEAT_MS = 120;
 static const char *MODE_NAMES[] = {"LIGHT", "BRIGHT", "TEMP", "SETUP"};
 
+#if SLEEP_AFTER_S > 0
+RTC_DATA_ATTR static int rtcSelected = 0;  // selected entry survives deep sleep
+#endif
+
 void Ui::begin() {
+#if SLEEP_AFTER_S > 0
+    sel_ = rtcSelected;
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) wakeMask_ = esp_sleep_get_ext1_wakeup_status();
+#endif
     touch();
     for (int pin : BTN_PINS) pinMode(pin, PRESSED == LOW ? INPUT_PULLUP : INPUT_PULLDOWN);
     Wire.begin(OLED_SDA, OLED_SCL);
@@ -519,6 +531,53 @@ void Ui::applyBoost() {
     }
 }
 
+bool Ui::busy() {
+    if (wantConnect_) return true;
+    for (int n = 1; n <= 100; n++) {
+        const Cache &k = caches_[n];
+        if (k.sendPower || k.sendBright || k.sendTemp || k.needRead || k.probe || k.verifyAt) return true;
+    }
+    return false;
+}
+
+#if SLEEP_AFTER_S > 0
+void Ui::sleepNow() {
+    {
+        MeshController::Guard g(c_);  // let the worker finish what it is doing
+        c_.disconnect();              // release the light for the phone app
+    }
+    if (saveAt_) saveState();
+    rtcSelected = sel_;
+    display.clearBuffer();
+    display.sendBuffer();
+    display.setPowerSave(1);
+    uint64_t mask = 0;
+    for (int pin : BTN_PINS) mask |= 1ULL << pin;
+    for (uint32_t t = millis(); millis() - t < 5000;) {  // a held button would wake us at once
+        bool any = false;
+        for (int pin : BTN_PINS) any |= digitalRead(pin) == PRESSED;
+        if (!any) break;
+        delay(10);
+    }
+    for (int pin : BTN_PINS) {  // keep the pull resistors on during deep sleep
+        rtc_gpio_init((gpio_num_t)pin);
+        rtc_gpio_set_direction((gpio_num_t)pin, RTC_GPIO_MODE_INPUT_ONLY);
+        if (PRESSED == LOW) {
+            rtc_gpio_pulldown_dis((gpio_num_t)pin);
+            rtc_gpio_pullup_en((gpio_num_t)pin);
+        } else {
+            rtc_gpio_pullup_dis((gpio_num_t)pin);
+            rtc_gpio_pulldown_en((gpio_num_t)pin);
+        }
+    }
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+    esp_sleep_enable_ext1_wakeup(mask, PRESSED == LOW ? ESP_EXT1_WAKEUP_ANY_LOW : ESP_EXT1_WAKEUP_ANY_HIGH);
+    Serial.println("[sleep] deep sleep");
+    Serial.flush();
+    esp_deep_sleep_start();
+}
+#endif
+
 void Ui::wake() {
     boost(CPU_BOOST_MS);
     touch();
@@ -555,6 +614,7 @@ void Ui::loop() {
         caches_[0].known = true;  // "all lights": its own brightness/temperature, default 50% / 4000K
         c_.shouldCancel = [this] { return anySend(); };  // a command is waiting: stop reading, send it
         loadState();
+        if (wakeMask_ & (1ULL << BTN3_PIN)) onButton(2, false, false);  // woken by `#`: do what it was pressed for
         xTaskCreatePinnedToCore(workerEntry, "lights", 16384, this, 1, nullptr, tskNO_AFFINITY);  // single-core chips (C3, C6) have no core 1
         if (!c_.store().lights.empty()) {
             wantConnect_ = true;
@@ -573,6 +633,9 @@ void Ui::loop() {
         saveState();
     }
     applyBoost();
+#if SLEEP_AFTER_S > 0
+    if (started_ && !Serial && idleMs() > SLEEP_AFTER_S * 1000UL && !busy()) sleepNow();  // not while a console is open
+#endif
     if (sendFailed_) {
         sendFailed_ = false;
         note_ = "Light not reachable";
@@ -637,6 +700,8 @@ void Ui::begin() {}
 void Ui::loop() {}
 void Ui::wake() {}
 void Ui::workerEntry(void *) {}
+bool Ui::busy() { return false; }
+void Ui::sleepNow() { for (;;) delay(1000); }
 void Ui::boost(uint32_t, uint32_t) {}
 void Ui::applyBoost() {}
 bool Ui::anySend() { return false; }

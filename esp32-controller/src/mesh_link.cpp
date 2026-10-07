@@ -65,19 +65,23 @@ bool MeshLink::findProxy(const uint8_t networkId[8], uint32_t ms, FoundDevice &o
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setActiveScan(true);
     scan->setDuplicateFilter(0);  // else the controller drops the scan response that carries the service data
-    NimBLEScanResults results = scan->getResults(ms, false);
+    // Scan in short slices and stop at the first sighting (the light advertises every 100-300 ms),
+    // instead of always waiting for the whole period.
     bool found = false;
-    for (int i = 0; i < results.getCount(); i++) {
-        const NimBLEAdvertisedDevice *dev = results.getDevice(i);
-        std::string data = dev->getServiceData(NimBLEUUID(PROXY_SERVICE));
-        // Network ID advertisement: type 0x00 + 8-byte Network ID
-        if (data.size() >= 9 && (uint8_t)data[0] == 0x00 && memcmp(data.data() + 1, networkId, 8) == 0 &&
-            (!found || dev->getRSSI() > out.rssi)) {
-            out = FoundDevice(dev->getAddress(), dev->getRSSI());
-            found = true;
+    for (uint32_t t0 = millis(); !found && millis() - t0 < ms;) {
+        NimBLEScanResults results = scan->getResults(300, false);
+        for (int i = 0; i < results.getCount(); i++) {
+            const NimBLEAdvertisedDevice *dev = results.getDevice(i);
+            std::string data = dev->getServiceData(NimBLEUUID(PROXY_SERVICE));
+            // Network ID advertisement: type 0x00 + 8-byte Network ID
+            if (data.size() >= 9 && (uint8_t)data[0] == 0x00 && memcmp(data.data() + 1, networkId, 8) == 0 &&
+                (!found || dev->getRSSI() > out.rssi)) {
+                out = FoundDevice(dev->getAddress(), dev->getRSSI());
+                found = true;
+            }
         }
+        scan->clearResults();
     }
-    scan->clearResults();
     return found;
 }
 
@@ -85,15 +89,29 @@ bool MeshLink::connect(const NimBLEAddress &address, uint32_t timeoutMs) {
     disconnect();
     if (client_ == nullptr) client_ = NimBLEDevice::createClient();
     client_->setConnectTimeout(timeoutMs);
+    client_->setConnectionParams(6, 12, 0, 400);  // ask for a fast link in the connection request itself
+    uint32_t t0 = millis();
     if (!client_->connect(address)) return false;
-    client_->updateConnParams(BLE_CONN_MIN, BLE_CONN_MAX, 0, 400);
-    client_->getServices(true);  // discover once; later lookups must not refresh (that frees the characteristics)
+    uint32_t t1 = millis();
+    client_->updateConnParams(6, 12, 0, 400);  // fastest link while setting up; relaxed afterwards
+    // No full service discovery: findCharacteristic asks for just the services we need (a refresh would
+    // also free the characteristic objects found before).
+    Serial.printf("[conn] link %lu ms (interval %.1f ms, latency %u)\n", (unsigned long)(t1 - t0), client_->getConnInfo().getConnInterval() * 1.25, (unsigned)client_->getConnInfo().getConnLatency());
     xQueueReset(chunks);
     sar_.clear();
     return true;
 }
 
 NimBLERemoteCharacteristic *MeshLink::findCharacteristic(uint16_t uuid) {
+    // Telink lights keep the proxy characteristics in the vendor service 0x7FDD and the provisioning
+    // ones in 0x1827 (the standard 0x1828 / 0x1827 services come first for other lights). Asking for
+    // a service by UUID discovers only that service: much faster than walking all of them.
+    static const uint16_t SERVICES[] = {0x7FDD, 0x1828, 0x1827};
+    for (uint16_t s : SERVICES) {
+        NimBLERemoteService *svc = client_->getService(NimBLEUUID(s));
+        if (svc == nullptr) continue;
+        if (NimBLERemoteCharacteristic *c = svc->getCharacteristic(NimBLEUUID(uuid))) return c;
+    }
     // Search every service: Telink lights keep the proxy characteristics in a vendor
     // service (0x7FDD) while unprovisioned.
     for (NimBLERemoteService *svc : client_->getServices(false)) {
@@ -106,6 +124,11 @@ NimBLERemoteCharacteristic *MeshLink::findCharacteristic(uint16_t uuid) {
 bool MeshLink::useCharacteristics(uint16_t inUuid, uint16_t outUuid) {
     NimBLERemoteCharacteristic *in = findCharacteristic(inUuid);
     NimBLERemoteCharacteristic *out = findCharacteristic(outUuid);
+    if (in == nullptr || out == nullptr) {  // unusual service layout: full discovery, then look again
+        client_->getServices(true);          // (refreshing frees the objects found before: look up both again)
+        in = findCharacteristic(inUuid);
+        out = findCharacteristic(outUuid);
+    }
     if (in == nullptr || out == nullptr) {
         Serial.printf("  characteristics missing: in=%d out=%d\n", in != nullptr, out != nullptr);
         return false;
@@ -113,6 +136,7 @@ bool MeshLink::useCharacteristics(uint16_t inUuid, uint16_t outUuid) {
     bool sub = out->subscribe(true, onNotify);
     if (!sub) return false;
     in_ = in;
+    client_->updateConnParams(BLE_CONN_MIN, BLE_CONN_MAX, 0, 400);  // setup done: the power-saving interval
     return true;
 }
 
@@ -127,7 +151,10 @@ bool MeshLink::connectProvisioning(const NimBLEAddress &address) {
 
 bool MeshLink::connectProxy(const NimBLEAddress &address, uint32_t timeoutMs) {
     if (!connect(address, timeoutMs)) return false;
-    if (!useCharacteristics(PROXY_IN, PROXY_OUT)) {
+    uint32_t t = millis();
+    bool chars = useCharacteristics(PROXY_IN, PROXY_OUT);
+    Serial.printf("[conn] subscribe %lu ms\n", (unsigned long)(millis() - t));
+    if (!chars) {
         disconnect();
         return false;
     }

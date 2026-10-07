@@ -15,6 +15,13 @@
 #define SCREEN_TIMEOUT_S 30
 #endif
 
+// Battery option: deep sleep after this many idle seconds (0 = never; the normal build). Any button
+// wakes the board (it reboots, reconnects directly to the remembered light, and a `#` wake also toggles
+// power). Set in a build environment: -DSLEEP_AFTER_S=15. Not while a USB console is open.
+#ifndef SLEEP_AFTER_S
+#define SLEEP_AFTER_S 0
+#endif
+
 class Ui {
 public:
     explicit Ui(MeshController &controller) : c_(controller) {}
@@ -27,6 +34,7 @@ public:
     // Run the CPU faster for `ms` (it idles at CPU_MHZ to save power and heat).
     void boost(uint32_t ms, uint32_t mhz = 0);
     bool screenOn() const { return screenOn_; }
+    bool busy();  // a command, check or connection is still in progress (do not sleep yet)
 
 private:
     enum Mode { MODE_LIGHT, MODE_BRIGHT, MODE_TEMP, MODE_SETUP, MODE_COUNT };
@@ -64,7 +72,8 @@ private:
     static void workerEntry(void *self);
     void worker();
     void noteAnswer(bool answered);  // self-recovery bookkeeping (worker task)
-    void applyBoost();  // return to the idle speed when the boost has run out
+    void applyBoost();
+    [[noreturn]] void sleepNow();  // return to the idle speed when the boost has run out
     bool anySend();  // any command waiting to be sent to a light?
 
     MeshController &c_;
@@ -85,7 +94,8 @@ private:
     uint32_t lastRecover_ = 0;
     int onlineCount();
     uint32_t boostUntil_ = 0;  // 0 = running at the idle speed
-    uint32_t saveAt_ = 0;  // when to write the state to flash (0 = nothing to save)
+    uint32_t saveAt_ = 0;
+    uint64_t wakeMask_ = 0;  // buttons (GPIO bits) that woke us from deep sleep  // when to write the state to flash (0 = nothing to save)
     volatile bool wantConnect_ = false;
     volatile bool sendFailed_ = false;
     volatile const char *status_ = nullptr;  // worker activity shown on screen ("Connecting...")

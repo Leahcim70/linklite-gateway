@@ -8,6 +8,7 @@
 #include "mesh_controller.h"
 #include "ui.h"
 #include <NimBLEDevice.h>
+#include <esp_sleep.h>
 
 #ifndef BOOT_BUTTON_PIN
 #define BOOT_BUTTON_PIN 0
@@ -185,6 +186,8 @@ void handleCommand(String line) {
         Serial.printf("%d devices, %d mesh advertisement(s)\n", r.getCount(), found);
         scan->setActiveScan(true);
         scan->clearResults();
+    } else if (cmd == "reconnect") {
+        controller.reconnectTimed();
     } else if (cmd == "advpower") {  // advpower <hex dst> on|off
         uint16_t dst = (uint16_t)strtoul(arg1.c_str(), nullptr, 16);
         Serial.printf("advertised power %s to 0x%04x: %s\n", arg2 == "on" ? "ON" : "OFF", dst, controller.advPowerTo(dst, arg2 == "on", 1500) ? "sent" : "failed");
@@ -202,6 +205,7 @@ void handleCommand(String line) {
     } else if (cmd == "stats") {
         Serial.printf("rx: %lu PDUs, %lu mesh messages accepted, %lu other; connected=%d; seq %lu\n", (unsigned long)controller.rxPdus,
                       (unsigned long)controller.rxAccepted, (unsigned long)controller.rxOther, controller.connected(), (unsigned long)0);
+        Serial.printf("ui: idle %lu ms, busy=%d, screen=%d\n", (unsigned long)ui.idleMs(), ui.busy(), ui.screenOn());
     } else if (cmd == "buttons") {
         ui.raw();
     } else if (cmd == "newnetwork") {
@@ -224,7 +228,8 @@ void setup() {
     setCpuFrequencyMhz(CPU_MHZ);
     Serial.begin(115200);
     uint32_t start = millis();
-    while (!Serial && millis() - start < 3000) delay(10);  // let the USB console attach
+    bool woke = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;  // from deep sleep: be fast
+    while (!woke && !Serial && millis() - start < 3000) delay(10);  // let the USB console attach
     Serial.printf("[boot] start, reset reason %d (1=power 3=sw 4=panic 5=int-wdt 6=task-wdt 7=wdt 15=brownout)\n", (int)esp_reset_reason());
     pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
     ui.begin();

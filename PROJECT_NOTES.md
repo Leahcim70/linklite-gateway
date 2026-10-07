@@ -101,6 +101,14 @@ paired on hardware, controlled from the screen, tested.
   `advscan`, `advtest` (diagnostics; advmode is off by default and never used by the UI).
   => a battery version must connect each time (direct connect to the remembered address, then
   deep sleep after a few idle seconds).
+- **Connect time** (measured, S3 Super Mini + this light): was ~9.5 s per connection; now ~0.7-1.2 s
+  with a direct connect to the remembered address (~1.5 s from boot, ~1.5 s via a scan). What mattered:
+  the scan always waited its full 5 s (now stops at the first sighting, 0.3 s); `getServices(true)`
+  plus a walk over every service (3.3 s subscribing) replaced by asking for just the service 0x7FDD
+  (falls back to full discovery); the light starts links at 50 ms and honours a fast interval only
+  if asked for in the connection request itself (`setConnectionParams` before `connect`); the saved
+  address must be stored as text (the byte array came out reversed). `reconnect` console command
+  prints the stage timings.
 - One unexplained outage (light ignored all commands until both devices were power-cycled).
 
 ## Not done yet / limitations

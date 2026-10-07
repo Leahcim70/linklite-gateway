@@ -38,7 +38,10 @@ public:
     // Connect through the nearest light of the network (lights relay for each other).
     bool ensureConnected();
     bool connected() { return link_.connected(); }
-    void forgetProxy();  // next connection scans instead of reusing the last light's address
+    void forgetProxy();
+    void loadProxy();
+    void saveProxy();
+    bool reconnectTimed();  // diagnostic: drop the link and connect again, with stage timings  // next connection scans instead of reusing the last light's address
     void disconnect() { link_.disconnect(); }
     // Process messages arriving while idle (e.g. the lights' time requests).
     void poll();
