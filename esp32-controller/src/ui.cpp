@@ -267,7 +267,7 @@ void Ui::worker() {
                 MeshController::Guard g(c_);
                 c_.poll();  // lights' own messages (their time requests)
                 uint32_t now = millis();
-                bool haveLights = !c_.store().lights.empty();
+                bool haveLights = !c_.store().lights.empty() && !c_.advMode();  // advertising mode: leave the radio alone
                 if (haveLights && !c_.connected() && now - lastReconnect_ > 10000) {  // link dropped: reconnect
                     lastReconnect_ = now;
                     wantConnect_ = true;

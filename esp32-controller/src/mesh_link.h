@@ -38,6 +38,10 @@ public:
     bool connected();
     void disconnect();
 
+    // Broadcast a network PDU as a mesh advertisement (AD type 0x2A, "Mesh Message") for `ms`:
+    // no connection needed, any node in range that scans may act on it.
+    bool advertise(const uint8_t *networkPdu, size_t len, uint32_t ms, uint8_t adType = 0x2A);
+
     bool send(uint8_t type, const uint8_t *pdu, size_t len);
     bool send(uint8_t type, const Bytes &pdu) { return send(type, pdu.data(), pdu.size()); }
     // Next complete proxy PDU, or false after timeoutMs.

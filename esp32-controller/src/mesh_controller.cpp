@@ -82,7 +82,7 @@ bool MeshController::sendAccess(uint16_t dst, const uint8_t *payload, size_t len
     if (pdus.empty()) return false;
     for (size_t i = 0; i < pdus.size(); i++) {
         if (i > 0) delay(40);  // pace the segments of a long message; a single PDU goes out at once
-        if (!link_.send(PDU_NETWORK, pdus[i])) return false;
+        if (useAdv_ ? !link_.advertise(pdus[i].data(), pdus[i].size(), advMs_) : !link_.send(PDU_NETWORK, pdus[i])) return false;
     }
     return true;
 }
@@ -165,10 +165,41 @@ RTC_DATA_ATTR static struct {
     uint8_t val[6];
 } lastProxy;
 
+void MeshController::setAdvMode(bool on, uint32_t ms) {
+    useAdv_ = on;
+    advMs_ = ms;
+    if (on) link_.disconnect();  // a connected light does not scan for our advertisements as well
+}
+
+bool MeshController::advPowerTo(uint16_t dst, bool on, uint32_t ms) {
+    link_.disconnect();
+    bool oldMode = useAdv_;
+    uint32_t oldMs = advMs_;
+    useAdv_ = true;
+    advMs_ = ms;
+    uint8_t payload[7];
+    memcpy(payload, TUYA_DP_SET, 3);
+    payload[3] = 0x01;
+    payload[4] = DP_POWER;
+    payload[5] = DP_BOOL;
+    payload[6] = on;
+    bool ok = sendAccess(dst, payload, sizeof(payload));
+    useAdv_ = oldMode;
+    advMs_ = oldMs;
+    return ok;
+}
+
+bool MeshController::advTest(uint32_t ms) {
+    link_.disconnect();
+    const uint8_t name[] = {'A', 'D', 'V', 'T', 'E', 'S', 'T'};
+    return link_.advertise(name, sizeof(name), ms, 0x09);
+}
+
 void MeshController::forgetProxy() { lastProxy.valid = false; }
 
 bool MeshController::ensureConnected() {
     if (link_.connected()) return true;
+    if (useAdv_) return false;  // advertising mode: never connect
     if (store_.lights.empty()) return false;
     if (lastProxy.valid) {
         uint32_t t = millis();
@@ -201,13 +232,13 @@ bool MeshController::ensureConnected() {
 // ------------------------------------------------------------------ control --
 
 bool MeshController::setDp(const Light &light, const uint8_t *item, size_t itemLen, uint8_t dp, uint32_t value, bool confirm) {
-    if (!ensureConnected()) return false;
+    if (!useAdv_ && !ensureConnected()) return false;
     uint8_t payload[11];
     memcpy(payload, TUYA_DP_SET, 3);
     payload[3] = 0x01;
     memcpy(payload + 4, item, itemLen);
     if (!sendAccess(light.address, payload, 4 + itemLen)) return false;
-    if (!confirm) return true;
+    if (!confirm || useAdv_) return true;
     // Confirmed when the light reports the DP back (low byte: values are one byte on this firmware).
     uint32_t start = millis();
     AccessMessage msg;

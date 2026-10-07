@@ -92,12 +92,21 @@ paired on hardware, controlled from the screen, tested.
 - Set `setDuplicateFilter(0)` when scanning: otherwise the controller drops the scan response
   that carries the pairing service data.
 - A pairing window on the light is short; scan and pair immediately.
+- **Commands as Bluetooth advertisements do NOT work with this light** (tested 2026-10-07): the ESP
+  broadcast the encrypted network PDU as AD type 0x2A (verified transmitting: the Mac saw a test
+  advertisement from it), 0.5-3 s at 20-25 ms intervals, with no connection, to the light's address,
+  to its group 0xC001 and to 0xFFFF: the light never acted (state read back unchanged). The light
+  also sends no mesh advertisements of its own (0 beacon/message AD types in 8 s of scanning).
+  It seems to use only the connected GATT proxy. Console: `advmode on|off [ms]`, `advpower HEX on|off`,
+  `advscan`, `advtest` (diagnostics; advmode is off by default and never used by the UI).
+  => a battery version must connect each time (direct connect to the remembered address, then
+  deep sleep after a few idle seconds).
 - One unexplained outage (light ignored all commands until both devices were power-cycled).
 
 ## Not done yet / limitations
 
 - Commands to several lights go out one by one (no group/broadcast address yet).
-- Mesh-advertisement bearer (send without connecting) not implemented; would allow deep sleep on battery.
+- Sending by advertisement does not work with this light (see lessons); battery needs connect-per-use + deep sleep.
 - Not implemented: DP7 countdown, DP113-115, DP116 live preview, scenes, schedules, groups.
 - USB console quirk on boards with built-in USB (see ESP README); `make esp-reset` recovers.
 - The S3 Super Mini sometimes drops off USB after flashing/console use: replug (hold BOOT if needed).
@@ -108,7 +117,7 @@ paired on hardware, controlled from the screen, tested.
 ## Planned
 
 1. **Battery** (optional): not CR2032 (can't supply Bluetooth peaks); 2x AAA/AA lithium, LiFePO4 14500
-   or CR123A. Needs the advertisement bearer + deep sleep (ESP32-S3 can wake on any GPIO).
+   or CR123A. Needs deep sleep + a fast direct reconnect on wake (the advertisement bearer does not work).
 2. Remove the debug `[boot]`/`[alive]` console lines.
 3. Maybe: group/broadcast address for "All lights", countdown timer.
 

@@ -143,6 +143,27 @@ void MeshLink::disconnect() {
     in_ = nullptr;
 }
 
+bool MeshLink::advertise(const uint8_t *networkPdu, size_t len, uint32_t ms, uint8_t adType) {
+    if (len + 2 > 31) return false;  // legacy advertising data limit
+    uint8_t ad[31];
+    ad[0] = len + 1;
+    ad[1] = adType;  // 0x2A = Mesh Message
+    memcpy(ad + 2, networkPdu, len);
+    NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
+    adv->stop();
+    NimBLEAdvertisementData data;
+    data.addData(ad, len + 2);
+    adv->setAdvertisementData(data);
+    adv->enableScanResponse(false);
+    adv->setConnectableMode(0);  // non-connectable
+    adv->setMinInterval(32);     // 20 ms
+    adv->setMaxInterval(40);     // 25 ms
+    if (!adv->start()) return false;
+    delay(ms);
+    adv->stop();
+    return true;
+}
+
 bool MeshLink::send(uint8_t type, const uint8_t *pdu, size_t len) {
     if (!connected()) return false;
     size_t chunk = client_->getMTU() - 3 - 1;

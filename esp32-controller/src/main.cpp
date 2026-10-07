@@ -162,6 +162,38 @@ void handleCommand(String line) {
                           (unsigned)d->getServiceData(NimBLEUUID((uint16_t)0x1827)).size());
         }
         scan->clearResults();
+    } else if (cmd == "advscan") {  // diagnostic: which devices send mesh advertisements (AD types 0x29 PB-ADV, 0x2A message, 0x2B beacon)?
+        controller.disconnect();
+        NimBLEScan *scan = NimBLEDevice::getScan();
+        scan->setActiveScan(false);
+        scan->setDuplicateFilter(0);
+        NimBLEScanResults r = scan->getResults(8000, false);
+        int found = 0;
+        for (int i = 0; i < r.getCount(); i++) {
+            const NimBLEAdvertisedDevice *d = r.getDevice(i);
+            std::vector<uint8_t> p = d->getPayload();
+            for (size_t pos = 0; pos + 1 < p.size();) {
+                uint8_t len = p[pos], type = pos + 1 < p.size() ? p[pos + 1] : 0;
+                if (len == 0) break;
+                if (type == 0x29 || type == 0x2A || type == 0x2B) {
+                    Serial.printf("  %s rssi %d: AD type 0x%02x, %u bytes\n", d->getAddress().toString().c_str(), d->getRSSI(), type, len - 1);
+                    found++;
+                }
+                pos += len + 1;
+            }
+        }
+        Serial.printf("%d devices, %d mesh advertisement(s)\n", r.getCount(), found);
+        scan->setActiveScan(true);
+        scan->clearResults();
+    } else if (cmd == "advpower") {  // advpower <hex dst> on|off
+        uint16_t dst = (uint16_t)strtoul(arg1.c_str(), nullptr, 16);
+        Serial.printf("advertised power %s to 0x%04x: %s\n", arg2 == "on" ? "ON" : "OFF", dst, controller.advPowerTo(dst, arg2 == "on", 1500) ? "sent" : "failed");
+    } else if (cmd == "advtest") {
+        Serial.println(controller.advTest(8000) ? "advertised ADVTEST for 8 s" : "advertise failed");
+    } else if (cmd == "advmode") {
+        bool on = arg1 == "on";
+        controller.setAdvMode(on, arg2.length() ? arg2.toInt() : 500);
+        Serial.printf("Advertising mode %s (commands %s)\n", on ? "ON" : "off", on ? "broadcast, no connection, unconfirmed" : "over the connection");
     } else if (cmd == "boost") {
         ui.boost(1500);
         Serial.printf("CPU %lu MHz (boosted)\n", (unsigned long)getCpuFrequencyMhz());

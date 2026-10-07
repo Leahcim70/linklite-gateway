@@ -55,6 +55,11 @@ public:
     bool setBrightness(const Light &light, int percent, bool confirm = true);  // 1-100
     bool setTemperature(const Light &light, int kelvin, bool confirm = true);  // 2700-6500
     bool getState(const Light &light, LightState &out, uint32_t timeoutMs = 2500);
+    // Experimental: send control commands as Bluetooth advertisements (no connection, no confirmation).
+    void setAdvMode(bool on, uint32_t ms = 500);
+    bool advMode() const { return useAdv_; }
+    bool advPowerTo(uint16_t dst, bool on, uint32_t ms);  // diagnostic: power command by advertisement to any address
+    bool advTest(uint32_t ms);  // diagnostic: advertise a visible local name "ADVTEST"
     // Receive statistics (diagnostics): PDUs from the light, of which accepted as mesh messages.
     uint32_t rxPdus = 0, rxAccepted = 0, rxOther = 0;
 
@@ -84,6 +89,8 @@ private:
     bool configure(const Light &light, String &error);
     const uint8_t *devKeyFor(uint16_t src);
 
+    bool useAdv_ = false;
+    uint32_t advMs_ = 500;
     SemaphoreHandle_t mutex_ = nullptr;
     Store store_;
     MeshCore core_;
