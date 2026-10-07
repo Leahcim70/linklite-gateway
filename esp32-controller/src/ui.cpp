@@ -55,6 +55,21 @@ void Ui::begin() {
 #endif
     touch();
     for (int pin : BTN_PINS) pinMode(pin, PRESSED == LOW ? INPUT_PULLUP : INPUT_PULLDOWN);
+    // The OLED can be left holding SDA low if the chip was reset in the middle of a transfer (it
+    // keeps its power): clock SCL until it lets go, then send a STOP, before starting the I2C driver.
+    pinMode(OLED_SDA, INPUT_PULLUP);
+    pinMode(OLED_SCL, OUTPUT);
+    for (int i = 0; i < 16 && digitalRead(OLED_SDA) == LOW; i++) {
+        digitalWrite(OLED_SCL, LOW);
+        delayMicroseconds(5);
+        digitalWrite(OLED_SCL, HIGH);
+        delayMicroseconds(5);
+    }
+    pinMode(OLED_SDA, OUTPUT);  // STOP: SDA low -> high while SCL is high
+    digitalWrite(OLED_SDA, LOW);
+    delayMicroseconds(5);
+    digitalWrite(OLED_SDA, HIGH);
+    delayMicroseconds(5);
     Wire.begin(OLED_SDA, OLED_SCL);
     ok_ = display.begin();
     display.setBusClock(400000);
@@ -544,10 +559,8 @@ bool Ui::busy() {
 
 #if SLEEP_AFTER_S > 0
 void Ui::sleepNow() {
-    {
-        MeshController::Guard g(c_);  // let the worker finish what it is doing
-        c_.disconnect();              // release the light for the phone app
-    }
+    MeshController::Guard g(c_);  // let the worker finish; never released: the worker must not reconnect now
+    c_.disconnect();              // release the light for the phone app
     if (saveAt_) saveState();
     rtcSelected = sel_;
     display.clearBuffer();
@@ -636,7 +649,13 @@ void Ui::loop() {
     }
     applyBoost();
 #if SLEEP_AFTER_S > 0
-    if (started_ && !Serial && idleMs() > SLEEP_AFTER_S * 1000UL && !busy()) sleepNow();  // not while a console is open
+    bool consoleActive = lastConsole_ != 0 && millis() - lastConsole_ < 30000;  // someone is typing at the console
+    if (started_ && !consoleActive && idleMs() > SLEEP_AFTER_S * 1000UL && !busy()) sleepNow();
+    static uint32_t lastWhy = 0;
+    if (started_ && idleMs() > SLEEP_AFTER_S * 1000UL && (consoleActive || busy()) && millis() - lastWhy > 2000) {
+        lastWhy = millis();
+        Serial.printf("[sleep] waiting: console=%d busy=%d connect=%d\n", consoleActive, busy(), (int)wantConnect_);
+    }
 #endif
     if (sendFailed_) {
         sendFailed_ = false;

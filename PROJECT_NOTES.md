@@ -115,6 +115,13 @@ paired on hardware, controlled from the screen, tested.
   (verified by reading its state afterwards). Replies (state reads, verification) need the full setup,
   done lazily by `ensureReady()` (~1.7 s). The battery build therefore sets `-DVERIFY_SYNC=0` and does
   no connect-time probes. `fire on|off N` console command = a button press, with timing.
+- **Deep sleep wake, measured** (battery build, 5 s): fast connect done ~0.83 s after boot, back asleep
+  ~4.9 s later. A restart from the flasher/console is NOT representative: the light still holds the old
+  link, so the remote spends ~8 s failing to reconnect before it may sleep. The OLED can be left holding
+  SDA low after a reset in the middle of a transfer (665 `i2c_master_transmit failed` errors per wake,
+  screen unusable): clock SCL 9+ times and send a STOP before `Wire.begin`. With a 5 s sleep the board is
+  asleep (off USB) almost always: to flash, hold BOOT + tap RESET (download mode), or use the normal
+  build (`esp32s3_supermini`, no sleep) for development.
 - One unexplained outage (light ignored all commands until both devices were power-cycled).
 
 ## Not done yet / limitations

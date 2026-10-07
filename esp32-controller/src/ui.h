@@ -17,7 +17,7 @@
 
 // Battery option: deep sleep after this many idle seconds (0 = never; the normal build). Any button
 // wakes the board (it reboots, reconnects directly to the remembered light, and a `#` wake also toggles
-// power). Set in a build environment: -DSLEEP_AFTER_S=15. Not while a USB console is open.
+// power). Set in a build environment: -DSLEEP_AFTER_S=5. Not for 30 s after console input (development).
 #ifndef SLEEP_AFTER_S
 #define SLEEP_AFTER_S 0
 #endif
@@ -34,7 +34,8 @@ public:
     void begin();
     void loop();  // call often; never waits for Bluetooth (a background task talks to the lights)
     void raw();   // print raw button levels (console command "buttons")
-    void touch() { lastActivity_ = millis(); }  // user did something: restart the idle timer
+    void touch() { lastActivity_ = millis(); }
+    void noteConsole() { lastConsole_ = millis() | 1; }  // console input received: do not sleep for a while (development)  // user did something: restart the idle timer
     uint32_t idleMs() const { return millis() - lastActivity_; }
     void wake();  // screen on
     // Run the CPU faster for `ms` (it idles at CPU_MHZ to save power and heat).
@@ -101,6 +102,7 @@ private:
     int onlineCount();
     uint32_t boostUntil_ = 0;  // 0 = running at the idle speed
     uint32_t saveAt_ = 0;
+    uint32_t lastConsole_ = 0;  // 0 = never
     uint64_t wakeMask_ = 0;  // buttons (GPIO bits) that woke us from deep sleep  // when to write the state to flash (0 = nothing to save)
     volatile bool wantConnect_ = false;
     volatile bool sendFailed_ = false;

@@ -250,6 +250,7 @@ void loop() {
     while (Serial.available()) {
         char c = Serial.read();
         ui.touch();
+        ui.noteConsole();
         if (c == '\n' || c == '\r') {
             if (line.length()) {
                 Serial.printf("> %s\n", line.c_str());
