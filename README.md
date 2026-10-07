@@ -1,0 +1,120 @@
+# Linklite Remote
+
+A **standalone ESP32 remote** for Linklite / Tuya **Bluetooth-mesh lights** (tested with the Tolifo Konway KW-300B Pro): no phone, no cloud,
+no account. It runs its own mesh network, pairs lights, and controls power, brightness and colour
+temperature from four buttons and a small OLED. A battery build sleeps between presses and reacts
+in about a second.
+
+> Unofficial and not affiliated with Tuya or Linklite. See [Disclaimer](#disclaimer).
+
+## Features
+
+- **Pairs and removes lights** on its own Bluetooth SIG mesh network, from the screen or a USB console.
+- **Power, brightness (1-100 %) and colour temperature (2700-6500 K)** for one light or **All lights**.
+- **Instant response:** commands are sent immediately; a background task owns all Bluetooth traffic,
+  so the screen and buttons never wait for it.
+- **One-way sync:** the remote's values are the master. After a change it checks that the light followed
+  and re-sends if not. Shows `sync`, `offline`, `no BT` and `All n/m online`.
+- **Battery build:** deep sleep after 5 s, any button wakes it, the light reacts about 1 s after the press.
+- **Everything stays local:** keys, lights and state live in the ESP32's flash; backup/restore over USB.
+- Mac tools (CLI, web app, Bluetooth-capture decoder) in [`mac-tools/`](mac-tools/) as a reference implementation.
+
+## Hardware
+
+Tested with:
+
+| Part | Notes |
+|---|---|
+| **ESP32-S3 Super Mini** | any ESP32 with Bluetooth LE works (S3, C3, classic ESP32; C6 builds but is untested; **not** the ESP32-S2) |
+| **0.96" 128x64 I2C OLED (SSD1306) with 4 buttons** | 8 pins: VCC, GND, SDA, SCL, K1-K4 |
+| **Tolifo Konway KW-300B Pro** light (Linklite app, Tuya Bluetooth mesh) | the only model tested (Telink chip, Tuya product `hea3pfmm`) |
+
+Wiring (change the pins in [`firmware/platformio.ini`](firmware/platformio.ini) if you wire differently):
+
+| OLED + buttons board | ESP32-S3 Super Mini |
+|---|---|
+| VCC / GND | 3V3 / GND |
+| SDA / SCL | GPIO 8 / GPIO 9 |
+| K1 (UP) / K2 (DOWN) | GPIO 4 / GPIO 5 |
+| K3 (`#`) / K4 (`*`) | GPIO 6 / GPIO 7 |
+
+Buttons connect the pin to GND when pressed (the firmware uses the internal pull-ups).
+`pio run -e hwtest -t upload` in `firmware/` flashes a small sketch that checks the screen and buttons alone.
+
+## Quick start
+
+You need [PlatformIO](https://platformio.org/install) and Python 3.
+
+```sh
+make setup                 # Python virtualenv for the helper tools
+make esp-flash             # compile + flash the always-connected build
+```
+
+1. Put a light into **pairing mode** (switch it on/off about three times until it blinks).
+2. On the remote press `*` three times to reach **SETUP**, then `#` on *Add light*
+   (or run `make esp-pair`). Pairing takes about 20 s; the light becomes **Light 1**.
+3. **Run `make esp-backup`.** The network keys exist only on the board; without a backup a lost board
+   means resetting and re-pairing every light.
+
+A light accepts **one Bluetooth connection at a time**: close the phone app while using the remote.
+
+## Using the remote
+
+| Button | Press | Long press |
+|---|---|---|
+| **UP** (K1) | previous light / more | repeats |
+| **DOWN** (K2) | next light / less | repeats |
+| **#** (K3) | power on/off (All lights: toggles every light) | all lights |
+| **\*** (K4) | mode: Light, Brightness, Temp, Setup | back to Light |
+
+The list starts with **All lights**. In Setup, UP/DOWN choose *Add light* / *Remove light*, `#` starts
+adding, and a long `#` removes (it only forgets the light on the remote; reset the light by hand to pair it again).
+
+## Builds
+
+| Environment | Use |
+|---|---|
+| `esp32s3_supermini` | always connected, never sleeps; for USB power and development |
+| `esp32s3_supermini_battery` | deep sleep after 5 s; flash it with `make esp-flash ENV=esp32s3_supermini_battery` |
+| `esp32c3`, `esp32c6`, `esp32s3`, `esp32` | other boards (check pins and button wiring first) |
+
+Useful build settings (`build_flags` in `platformio.ini`): `SCREEN_TIMEOUT_S`, `SLEEP_AFTER_S`, `VERIFY_SYNC`,
+`CPU_MHZ`, `BLE_TX_DBM`, `OLED_CONTRAST`, `LED_PIN`. Details in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+The battery build is asleep (off USB) almost all the time: to flash it, hold **BOOT**, tap **RESET**, then flash.
+
+## Documentation
+
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): how the lights speak (mesh provisioning, Tuya commands, GATT quirks).
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): architecture, console commands, measurements, lessons learned, ideas.
+- [firmware/README.md](firmware/README.md): firmware internals and USB console.
+- [mac-tools/README.md](mac-tools/README.md): the Python reference tools.
+
+## Security
+
+- Keys, lights and the message counter are stored **unencrypted** in the ESP32's flash. Anyone with the
+  board and a USB cable can read them (the console command `export` prints them). Keep backups private.
+- The link to the light uses Bluetooth mesh encryption (AES-CCM with network/app keys, replay protection
+  by sequence number). There is no pairing PIN: a light in pairing mode accepts any nearby provisioner.
+
+## Limitations
+
+- Tested with one light model only, the **Tolifo Konway KW-300B Pro**; other Tuya Bluetooth-mesh lights may use different commands.
+- "All lights" sends one message per light (no group address yet).
+- Commands sent as connectionless Bluetooth advertisements are **not** accepted by these lights, so the
+  battery build reconnects on every wake (about 0.3 s with the remembered address).
+- Not implemented: scenes, schedules, countdown, colour (RGB) modes.
+
+## Disclaimer
+
+This is an independent, community project, **not affiliated with, endorsed by, or connected to Tuya or Linklite**.
+All product names and trademarks belong to their owners. It was developed for interoperability, by observing the
+Bluetooth traffic of the author's own lights; it contains **no code, keys or data from any vendor app**.
+Use it at your own risk: it comes with no warranty (see the license), and a firmware bug could leave a light
+unpaired or unresponsive.
+
+## License
+
+[MIT](LICENSE). The firmware downloads these libraries at build time (they are not included here and keep their own licenses):
+[NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino), [ArduinoJson](https://arduinojson.org),
+[U8g2](https://github.com/olikraus/u8g2) and the [Arduino-ESP32](https://github.com/espressif/arduino-esp32) core.

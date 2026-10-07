@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linklite Lights</title>
+<style>
+  :root {
+    --bg: #f4f4f2; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73;
+    --accent: #f5a623; --off: #c7c7cc; --border: #e3e3e0; --error: #c0392b; --chip: #ececea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111113; --card: #1c1c1f; --text: #f2f2f2; --muted: #9a9aa0;
+            --off: #48484d; --border: #2c2c30; --error: #ff6b5b; --chip: #2a2a2e; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: flex-start;
+    padding: 40px 16px; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  .card { width: min(400px, 100%); padding: 24px; background: var(--card);
+          border: 1px solid var(--border); border-radius: 20px; }
+  h1 { margin: 0 0 16px; font-size: 18px; font-weight: 600; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  .chip { border: 1px solid var(--border); background: var(--chip); border-radius: 999px;
+          padding: 6px 14px; font-size: 14px; }
+  .chip.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chip.add { background: transparent; border-style: dashed; }
+
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .header h2 { margin: 0; font-size: 20px; font-weight: 600; }
+  .link { border: none; background: none; color: var(--muted); font-size: 13px; padding: 4px 6px; }
+  .link.danger { color: var(--error); }
+
+  .power { display: block; width: 104px; height: 104px; margin: 0 auto 24px; border-radius: 50%;
+           border: none; background: var(--off); color: #fff; font-size: 18px; font-weight: 600;
+           transition: background .2s, box-shadow .2s; }
+  .power.on { background: var(--accent); box-shadow: 0 0 32px rgba(245, 166, 35, .55); }
+  .control { margin-bottom: 20px; }
+  .control label { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; }
+  .control label span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
+  #temperature { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 5px;
+                 background: linear-gradient(to right, #ffb347, #fff4e0, #cfe6ff); border: 1px solid var(--border); }
+  #temperature::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%;
+                                       background: #fff; border: 2px solid var(--muted); cursor: pointer; }
+  .scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  .panel p { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+  .primary { width: 100%; padding: 10px; border: none; border-radius: 10px; background: var(--accent);
+             color: #fff; font-weight: 600; }
+  .secondary { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 10px;
+               background: transparent; margin-top: 8px; }
+  .found { list-style: none; margin: 12px 0 0; padding: 0; }
+  .found li { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+  .found .info { flex: 1; font-size: 13px; color: var(--muted); min-width: 0; }
+  .found .info b { display: block; color: var(--text); font-weight: 500; }
+  .found input { width: 110px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px;
+                 background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+  .found button { padding: 6px 12px; border: none; border-radius: 8px; background: var(--accent); color: #fff; }
+
+  .status { min-height: 20px; margin-top: 16px; text-align: center; font-size: 13px; color: var(--muted); }
+  .status.error { color: var(--error); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Linklite Lights</h1>
+  <div id="chips" class="chips"></div>
+
+  <section id="controls" hidden>
+    <div class="header">
+      <h2 id="lightName"></h2>
+      <div>
+        <button id="rename" class="link">Rename</button>
+        <button id="remove" class="link danger">Remove</button>
+      </div>
+    </div>
+    <button id="power" class="power" disabled>…</button>
+    <div class="control">
+      <label for="brightness"><span>Brightness</span><span id="brightnessValue">–</span></label>
+      <input id="brightness" type="range" min="1" max="100" step="1" value="50" disabled>
+    </div>
+    <div class="control">
+      <label for="temperature"><span>Temperature</span><span id="temperatureValue">–</span></label>
+      <input id="temperature" type="range" min="2700" max="6500" step="100" value="4600" disabled>
+      <div class="scale"><span>Warm</span><span>Cool</span></div>
+    </div>
+  </section>
+
+  <section id="addPanel" class="panel" hidden>
+    <div class="header"><h2>Add a light</h2></div>
+    <p>Put the light in pairing mode (it blinks), close the phone app, then scan.</p>
+    <button id="scan" class="primary">Scan for lights</button>
+    <ul id="found" class="found"></ul>
+    <button id="cancelAdd" class="secondary">Cancel</button>
+  </section>
+
+  <div id="status" class="status"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const power = $("power"), brightness = $("brightness"), temperature = $("temperature");
+let lights = [], selected = null, isOn = false, loadSeq = 0;
+
+function setStatus(text, error = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("error", error);
+}
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method, headers: body ? {"Content-Type": "application/json"} : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = {error: text}; }
+  if (!res.ok || (data && data.error)) throw new Error((data && data.error) || res.statusText);
+  return data;
+}
+
+// ---- light list
+function renderChips() {
+  const chips = $("chips");
+  chips.replaceChildren();
+  for (const light of lights) {
+    const b = document.createElement("button");
+    b.className = "chip" + (selected === light.address ? " selected" : "");
+    b.textContent = light.name;
+    b.onclick = () => selectLight(light.address);
+    chips.append(b);
+  }
+  const add = document.createElement("button");
+  add.className = "chip add" + (selected === "add" ? " selected" : "");
+  add.textContent = "+ Add light";
+  add.onclick = showAdd;
+  chips.append(add);
+}
+
+async function loadLights(selectAddress) {
+  lights = await api("GET", "/api/lights");
+  if (!lights.length) return showAdd();
+  const keep = lights.find(l => l.address === (selectAddress ?? selected));
+  selectLight(keep ? keep.address : lights[0].address);
+}
+
+// ---- controls for one light
+function renderControls() {
+  power.textContent = isOn ? "ON" : "OFF";
+  power.classList.toggle("on", isOn);
+  $("brightnessValue").textContent = brightness.value + "%";
+  $("temperatureValue").textContent = temperature.value + "K";
+}
+
+function setControlsEnabled(on) {
+  [power, brightness, temperature].forEach(el => el.disabled = !on);
+}
+
+async function selectLight(address) {
+  selected = address;
+  const light = lights.find(l => l.address === address);
+  $("addPanel").hidden = true;
+  $("controls").hidden = false;
+  $("lightName").textContent = light.name;
+  $("remove").title = light.can_reset ? "Reset the light and remove it"
+                                      : "Paired by the phone app: removes it from this list only";
+  renderChips();
+  setControlsEnabled(false);
+  setStatus("Reading " + light.name + "…");
+  const seq = ++loadSeq;
+  try {
+    const s = await api("GET", `/api/lights/${address}/state`);
+    if (seq !== loadSeq) return;  // user switched to another light meanwhile
+    isOn = !!s.power;
+    if (s.brightness != null) brightness.value = Math.min(s.brightness, 100);
+    if (s.temperature != null) temperature.value = s.temperature;
+    renderControls();
+    setControlsEnabled(true);
+    setStatus(s.power == null ? light.name + " did not answer (is it powered?)" : "Connected", s.power == null);
+    if (s.power == null) setControlsEnabled(true);
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    setStatus("Could not reach " + light.name + ": " + e.message, true);
+  }
+}
+
+async function send(body) {
+  const address = selected;
+  try {
+    const data = await api("POST", `/api/lights/${address}/set`, body);
+    setStatus(data.ok ? "Done" : "Sent (light did not confirm)");
+  } catch (e) {
+    setStatus("Error: " + e.message, true);
+  }
+}
+
+// Send while dragging (throttled), and always once more on release.
+function bindSlider(el, key) {
+  let timer = null;
+  el.addEventListener("input", () => {
+    renderControls();
+    if (!timer) timer = setTimeout(() => { timer = null; send({[key]: +el.value}); }, 250);
+  });
+  el.addEventListener("change", () => {
+    clearTimeout(timer); timer = null;
+    send({[key]: +el.value});
+  });
+}
+
+power.addEventListener("click", async () => {
+  isOn = !isOn;
+  renderControls();
+  power.disabled = true;
+  await send({power: isOn});
+  power.disabled = false;
+});
+bindSlider(brightness, "brightness");
+bindSlider(temperature, "temperature");
+
+$("rename").onclick = async () => {
+  const light = lights.find(l => l.address === selected);
+  const name = prompt("New name", light.name);
+  if (!name || !name.trim()) return;
+  try {
+    await api("POST", `/api/lights/${selected}/rename`, {name: name.trim()});
+    await loadLights(selected);
+  } catch (e) { setStatus("Rename failed: " + e.message, true); }
+};
+
+$("remove").onclick = async () => {
+  const light = lights.find(l => l.address === selected);
+  const what = light.can_reset ? "reset it (it goes back to pairing mode) and remove it"
+                               : "remove it from this list (it was paired by the phone app and stays paired there)";
+  if (!confirm(`${light.name}: ${what}?`)) return;
+  setStatus("Removing " + light.name + "…");
+  try {
+    const r = await api("DELETE", `/api/lights/${selected}`);
+    selected = null;
+    await loadLights();
+    setStatus(light.name + (r.reset ? " was reset and removed" : " was removed"));
+  } catch (e) { setStatus("Remove failed: " + e.message, true); }
+};
+
+// ---- add a light
+function showAdd() {
+  selected = "add";
+  loadSeq++;
+  $("controls").hidden = true;
+  $("addPanel").hidden = false;
+  $("found").replaceChildren();
+  $("cancelAdd").hidden = !lights.length;
+  renderChips();
+  setStatus("");
+}
+
+$("cancelAdd").onclick = () => loadLights();
+
+$("scan").onclick = async () => {
+  $("scan").disabled = true;
+  $("found").replaceChildren();
+  setStatus("Scanning for lights in pairing mode (8 s)…");
+  try {
+    const found = await api("POST", "/api/scan");
+    if (!found.length) setStatus("No light in pairing mode found. Make sure it is blinking, then scan again.", true);
+    else setStatus(`Found ${found.length} light${found.length > 1 ? "s" : ""}. Name it and press Pair.`);
+    found.forEach((dev, i) => {
+      const li = document.createElement("li");
+      const info = document.createElement("div");
+      info.className = "info";
+      info.innerHTML = `<b>Light in pairing mode</b>signal ${dev.rssi} dBm`;
+      const name = document.createElement("input");
+      name.value = `Light ${lights.length + 1 + i}`;
+      name.setAttribute("aria-label", "Name");
+      const pair = document.createElement("button");
+      pair.textContent = "Pair";
+      pair.onclick = () => pairDevice(dev.id, name.value, pair);
+      li.append(info, name, pair);
+      $("found").append(li);
+    });
+  } catch (e) {
+    setStatus("Scan failed: " + e.message, true);
+  } finally {
+    $("scan").disabled = false;
+  }
+};
+
+async function pairDevice(id, name, button) {
+  document.querySelectorAll("#found button, #scan").forEach(b => b.disabled = true);
+  setStatus(`Pairing ${name}… this takes about 20 seconds, keep the light powered.`);
+  try {
+    const light = await api("POST", "/api/pair", {id, name});
+    setStatus(light.name + " paired");
+    await loadLights(light.address);
+  } catch (e) {
+    setStatus("Pairing failed: " + e.message + ". Put the light back in pairing mode and scan again.", true);
+    document.querySelectorAll("#found button, #scan").forEach(b => b.disabled = false);
+  }
+}
+
+renderControls();
+loadLights().catch(e => setStatus("Could not load lights: " + e.message, true));
+</script>
+</body>
+</html>

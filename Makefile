@@ -1,51 +1,49 @@
-# Linklite lights: common tasks for the Mac tools and the ESP32 remote.
-# Run `make` or `make help` for the list.
+# Linklite Remote: common tasks. Run `make` or `make help` for the list.
 
-PY      := linklite-mac/.venv/bin/python
-ESP     := esp32-controller
-ENV     ?= esp32s3_supermini#        ESP32 board: esp32s3_supermini, esp32c3, esp32s3, esp32
-# First ESP32 serial port: built-in USB (usbmodem) or a USB-serial chip (CP2102/CH340);
-# 4f1aac is the Android phone.
-PORT    ?= $(shell ls /dev/cu.usbmodem* /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.SLAB_USBtoUART 2>/dev/null | grep -v 4f1aac | head -1)
+PY      := .venv/bin/python
+ESP     := firmware
+ENV     ?= esp32s3_supermini#   firmware environment: esp32s3_supermini, esp32s3_supermini_battery, esp32c3, esp32c6, esp32s3, esp32
+# First ESP32 serial port: built-in USB (usbmodem) or a USB-serial chip (CP2102/CH340).
+PORT    ?= $(shell ls /dev/cu.usbmodem* /dev/cu.usbserial* /dev/cu.wchusbserial* /dev/cu.SLAB_USBtoUART /dev/ttyACM* /dev/ttyUSB* 2>/dev/null | head -1)
 # Boards with built-in USB need a watchdog reset to leave the bootloader; others a normal one.
-RESET   := $(if $(findstring usbmodem,$(PORT)),watchdog-reset,hard-reset)
+RESET   := $(if $(findstring usbmodem,$(PORT))$(findstring ttyACM,$(PORT)),watchdog-reset,hard-reset)
 BACKUPS := backups
 CONSOLE := cd $(ESP) && ../$(PY) tools/console.py --port $(PORT)
-NEED_BOARD = @test -n "$(PORT)" || (echo "No ESP32 found on USB (plug it in, or pass PORT=/dev/cu.usbmodem...)" && exit 1)
+NEED_BOARD = @test -n "$(PORT)" || (echo "No ESP32 found on USB (plug it in, or pass PORT=/dev/...)" && exit 1)
 
 .PHONY: help setup mac-web mac-cli \
         esp-test esp-build esp-flash esp-reset esp-log esp-console \
         esp-list esp-scan esp-pair esp-status esp-stats esp-backup esp-restore esp-clean
 
 help:
-	@echo "Linklite lights -- make targets"
+	@echo "Linklite Remote -- make targets"
 	@echo ""
 	@echo "Setup"
-	@echo "  setup                     Python venv + tools for the Mac side and ESP tests"
+	@echo "  setup                     Python virtualenv with the tools' dependencies (.venv)"
 	@echo ""
-	@echo "ESP32 remote ($(ENV) on $(or $(PORT),<no board found>))"
-	@echo "  esp-test                  Host tests: firmware mesh code vs linklite-mac/mesh.py"
+	@echo "ESP32 firmware ($(ENV) on $(or $(PORT),<no board found>))"
+	@echo "  esp-test                  Host tests: firmware mesh code vs mac-tools/mesh.py"
 	@echo "  esp-build                 Compile the firmware"
-	@echo "  esp-flash                 Compile + flash"
+	@echo "  esp-flash                 Compile + flash   (battery build: ENV=esp32s3_supermini_battery)"
 	@echo "  esp-reset                 Restart the board into the firmware (e.g. out of 'waiting for download')"
 	@echo "  esp-log [SECONDS=30]      Restart and show the board's log"
 	@echo "  esp-console CMD=\"list\"    Send console commands (several: CMD='\"scan\" \"pair\"')"
 	@echo "  esp-list | esp-scan | esp-status"
-	@echo "  esp-stats                 Bluetooth receive counters of the running board (no reboot): diagnose a silent light"
+	@echo "  esp-stats                 Bluetooth receive counters of the running board (no reboot)"
 	@echo "  esp-pair                  Scan and pair the first light in pairing mode"
-	@echo "  esp-backup                Save the board's network + lights to $(BACKUPS)/"
+	@echo "  esp-backup                Save the board's network + lights to $(BACKUPS)/ (contains keys: keep private)"
 	@echo "  esp-restore FILE=...      Load a backup onto the board"
 	@echo ""
-	@echo "Mac tools (reference; the ESP32 remote is standalone)"
+	@echo "Mac tools (optional; the ESP32 remote is standalone)"
 	@echo "  mac-web                   Web app on http://localhost:8765"
-	@echo "  mac-cli ARGS=\"list\"       linklite-mac/light.py"
+	@echo "  mac-cli ARGS=\"list\"       mac-tools/light.py"
 	@echo ""
 	@echo "Variables: ENV=$(ENV)  PORT=$(PORT)"
 
 setup:
-	cd linklite-mac && python3 -m venv .venv && .venv/bin/pip install -q bleak cryptography aiohttp esptool pyserial
-	brew list mbedtls@3 >/dev/null 2>&1 || brew install mbedtls@3
-	@command -v pio >/dev/null || echo "Install PlatformIO: brew install platformio"
+	python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+	@command -v pio >/dev/null || echo "Install PlatformIO: https://platformio.org/install (e.g. brew install platformio)"
+	@echo "Host tests also need mbedTLS 3 (macOS: brew install mbedtls@3)"
 
 # ---------------------------------------------------------------- ESP32 ----
 
@@ -85,13 +83,13 @@ esp-pair:
 	$(NEED_BOARD)
 	$(CONSOLE) "scan" "pair" "list" --quiet 8 --wait 120
 
-esp-stats:
-	$(NEED_BOARD)
-	cd $(ESP) && ../$(PY) tools/console.py --port $(PORT) --no-reset "stats" --quiet 2
-
 esp-status:
 	$(NEED_BOARD)
 	$(CONSOLE) "status all" --quiet 5
+
+esp-stats:
+	$(NEED_BOARD)
+	cd $(ESP) && ../$(PY) tools/console.py --port $(PORT) --no-reset "stats" --quiet 2
 
 esp-backup:
 	$(NEED_BOARD)
@@ -110,8 +108,8 @@ esp-clean:
 # ------------------------------------------------------------------ Mac ----
 
 mac-web:
-	cd linklite-mac && .venv/bin/python server.py
+	cd mac-tools && ../$(PY) server.py
 
 ARGS ?= list
 mac-cli:
-	cd linklite-mac && .venv/bin/python light.py $(ARGS)
+	cd mac-tools && ../$(PY) light.py $(ARGS)
