@@ -1,0 +1,176 @@
+#include "mesh_link.h"
+
+#include <Arduino.h>
+
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+
+#include <algorithm>
+
+namespace {
+
+const uint16_t PROV_SERVICE = 0x1827, PROV_IN = 0x2ADB, PROV_OUT = 0x2ADC;
+const uint16_t PROXY_SERVICE = 0x1828, PROXY_IN = 0x2ADD, PROXY_OUT = 0x2ADE;
+
+// Notifications arrive on the Bluetooth task; they are copied into this queue and
+// processed on the main loop.
+struct Chunk {
+    uint16_t len;
+    uint8_t data[247];
+};
+QueueHandle_t chunks = nullptr;
+
+void onNotify(NimBLERemoteCharacteristic *, uint8_t *data, size_t len, bool) {
+    Chunk c;
+    c.len = len > sizeof(c.data) ? sizeof(c.data) : len;
+    memcpy(c.data, data, c.len);
+    xQueueSend(chunks, &c, 0);
+}
+
+}  // namespace
+
+void MeshLink::begin() {
+    NimBLEDevice::init("");
+    NimBLEDevice::setMTU(185);
+    chunks = xQueueCreate(48, sizeof(Chunk));
+}
+
+std::vector<FoundDevice> MeshLink::scanUnprovisioned(uint32_t ms) {
+    std::vector<FoundDevice> found;
+    NimBLEScan *scan = NimBLEDevice::getScan();
+    scan->setActiveScan(true);
+    scan->setDuplicateFilter(0);  // else the controller drops the scan response that carries the service data
+    NimBLEScanResults results = scan->getResults(ms, false);
+    for (int i = 0; i < results.getCount(); i++) {
+        const NimBLEAdvertisedDevice *dev = results.getDevice(i);
+        if (!dev->getServiceData(NimBLEUUID(PROV_SERVICE)).empty())
+            found.emplace_back(dev->getAddress(), dev->getRSSI());
+    }
+    scan->clearResults();
+    std::sort(found.begin(), found.end(), [](const FoundDevice &a, const FoundDevice &b) { return a.rssi > b.rssi; });
+    return found;
+}
+
+bool MeshLink::findProxy(const uint8_t networkId[8], uint32_t ms, FoundDevice &out) {
+    NimBLEScan *scan = NimBLEDevice::getScan();
+    scan->setActiveScan(true);
+    scan->setDuplicateFilter(0);  // else the controller drops the scan response that carries the service data
+    NimBLEScanResults results = scan->getResults(ms, false);
+    bool found = false;
+    for (int i = 0; i < results.getCount(); i++) {
+        const NimBLEAdvertisedDevice *dev = results.getDevice(i);
+        std::string data = dev->getServiceData(NimBLEUUID(PROXY_SERVICE));
+        // Network ID advertisement: type 0x00 + 8-byte Network ID
+        if (data.size() >= 9 && (uint8_t)data[0] == 0x00 && memcmp(data.data() + 1, networkId, 8) == 0 &&
+            (!found || dev->getRSSI() > out.rssi)) {
+            out = FoundDevice(dev->getAddress(), dev->getRSSI());
+            found = true;
+        }
+    }
+    scan->clearResults();
+    return found;
+}
+
+bool MeshLink::connect(const NimBLEAddress &address, uint32_t timeoutMs) {
+    disconnect();
+    if (client_ == nullptr) client_ = NimBLEDevice::createClient();
+    client_->setConnectTimeout(timeoutMs);
+    if (!client_->connect(address)) return false;
+    client_->updateConnParams(6, 12, 0, 400);  // ask for the fastest link (7.5-15 ms): quicker commands
+    client_->getServices(true);  // discover once; later lookups must not refresh (that frees the characteristics)
+    xQueueReset(chunks);
+    sar_.clear();
+    return true;
+}
+
+NimBLERemoteCharacteristic *MeshLink::findCharacteristic(uint16_t uuid) {
+    // Search every service: Telink lights keep the proxy characteristics in a vendor
+    // service (0x7FDD) while unprovisioned.
+    for (NimBLERemoteService *svc : client_->getServices(false)) {
+        NimBLERemoteCharacteristic *c = svc->getCharacteristic(NimBLEUUID(uuid));
+        if (c) return c;
+    }
+    return nullptr;
+}
+
+bool MeshLink::useCharacteristics(uint16_t inUuid, uint16_t outUuid) {
+    NimBLERemoteCharacteristic *in = findCharacteristic(inUuid);
+    NimBLERemoteCharacteristic *out = findCharacteristic(outUuid);
+    if (in == nullptr || out == nullptr) {
+        Serial.printf("  characteristics missing: in=%d out=%d\n", in != nullptr, out != nullptr);
+        return false;
+    }
+    bool sub = out->subscribe(true, onNotify);
+    if (!sub) return false;
+    in_ = in;
+    return true;
+}
+
+bool MeshLink::connectProvisioning(const NimBLEAddress &address) {
+    if (!connect(address)) return false;
+    if (!useCharacteristics(PROV_IN, PROV_OUT)) {
+        disconnect();
+        return false;
+    }
+    return true;
+}
+
+bool MeshLink::connectProxy(const NimBLEAddress &address, uint32_t timeoutMs) {
+    if (!connect(address, timeoutMs)) return false;
+    if (!useCharacteristics(PROXY_IN, PROXY_OUT)) {
+        disconnect();
+        return false;
+    }
+    return true;
+}
+
+bool MeshLink::switchToProxy() { return connected() && useCharacteristics(PROXY_IN, PROXY_OUT); }
+
+bool MeshLink::connected() { return client_ != nullptr && client_->isConnected() && in_ != nullptr; }
+
+void MeshLink::disconnect() {
+    if (client_ != nullptr && client_->isConnected()) client_->disconnect();
+    in_ = nullptr;
+}
+
+bool MeshLink::send(uint8_t type, const uint8_t *pdu, size_t len) {
+    if (!connected()) return false;
+    size_t chunk = client_->getMTU() - 3 - 1;
+    uint8_t buf[248];
+    if (len <= chunk) {
+        buf[0] = type;
+        memcpy(buf + 1, pdu, len);
+        return in_->writeValue(buf, len + 1, false);
+    }
+    for (size_t off = 0; off < len; off += chunk) {  // SAR: first, continuation..., last
+        size_t n = std::min(chunk, len - off);
+        buf[0] = (off == 0 ? 0x40 : (off + n >= len ? 0xC0 : 0x80)) | type;
+        memcpy(buf + 1, pdu + off, n);
+        if (!in_->writeValue(buf, n + 1, false)) return false;
+    }
+    return true;
+}
+
+bool MeshLink::recv(uint8_t &type, Bytes &pdu, uint32_t timeoutMs) {
+    uint32_t start = millis();
+    Chunk c;
+    while (true) {
+        uint32_t elapsed = millis() - start;
+        if (elapsed >= timeoutMs) return false;
+        if (xQueueReceive(chunks, &c, pdMS_TO_TICKS(timeoutMs - elapsed)) != pdTRUE) return false;
+        if (c.len == 0) continue;
+        uint8_t sar = c.data[0] >> 6;
+        type = c.data[0] & 0x3F;
+        if (sar == 0) {
+            pdu.assign(c.data + 1, c.data + c.len);
+            return true;
+        }
+        if (sar == 1) sar_.assign(c.data + 1, c.data + c.len);
+        else sar_.insert(sar_.end(), c.data + 1, c.data + c.len);
+        if (sar == 3) {
+            pdu = sar_;
+            sar_.clear();
+            return true;
+        }
+    }
+}

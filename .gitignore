@@ -1,0 +1,19 @@
+# Reference material: original APK, decoded/decompiled copies (large)
+Linklite_1.0.0_APKPure/
+Linklite_1.0.0_APKPure.apk
+Linklite_jadx/
+jadx.log
+
+# IDE, build output, virtualenvs, caches
+.idea/
+*.iml
+.pio/
+.venv/
+__pycache__/
+.DS_Store
+
+# Network keys: never commit
+backups/
+
+# linklite-mac/ has its own git repository (and its mesh_state.json holds network keys)
+linklite-mac/
