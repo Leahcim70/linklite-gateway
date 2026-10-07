@@ -102,6 +102,8 @@ paired on hardware, controlled from the screen, tested.
 - USB console quirk on boards with built-in USB (see ESP README); `make esp-reset` recovers.
 - The S3 Super Mini sometimes drops off USB after flashing/console use: replug (hold BOOT if needed).
 - LilyGO ESP32-S2 can't be used (no Bluetooth).
+- **ESP32-C6**: builds (`pio run -e esp32c6`, uses the pioarduino platform because the stock Arduino core
+  2.x has no C6); not yet run on hardware. Single core, built-in USB like the C3.
 
 ## Planned
 

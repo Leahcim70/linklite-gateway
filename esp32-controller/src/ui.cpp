@@ -519,7 +519,7 @@ void Ui::loop() {
         caches_[0].known = true;  // "all lights": its own brightness/temperature, default 50% / 4000K
         c_.shouldCancel = [this] { return anySend(); };  // a command is waiting: stop reading, send it
         loadState();
-        xTaskCreatePinnedToCore(workerEntry, "lights", 16384, this, 1, nullptr, 1);
+        xTaskCreatePinnedToCore(workerEntry, "lights", 16384, this, 1, nullptr, tskNO_AFFINITY);  // single-core chips (C3, C6) have no core 1
         if (!c_.store().lights.empty()) {
             wantConnect_ = true;
             for (const Light &l : c_.store().lights)
