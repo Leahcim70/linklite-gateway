@@ -24,6 +24,7 @@ public:
     void touch() { lastActivity_ = millis(); }  // user did something: restart the idle timer
     uint32_t idleMs() const { return millis() - lastActivity_; }
     void wake();  // screen on
+    bool screenOn() const { return screenOn_; }
 
 private:
     enum Mode { MODE_LIGHT, MODE_BRIGHT, MODE_TEMP, MODE_SETUP, MODE_COUNT };

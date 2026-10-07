@@ -18,6 +18,10 @@ static const int PRESSED = HIGH;
 static const int PRESSED = LOW;
 #endif
 
+#ifndef OLED_CONTRAST
+#define OLED_CONTRAST 100  // 0-255
+#endif
+
 static const uint32_t LONG_MS = 700;      // long press
 static const uint32_t REPEAT_DELAY = 400; // hold -> repeat for -/+
 static const uint32_t REPEAT_MS = 120;
@@ -29,6 +33,7 @@ void Ui::begin() {
     Wire.begin(OLED_SDA, OLED_SCL);
     ok_ = display.begin();
     display.setBusClock(400000);
+    display.setContrast(OLED_CONTRAST);  // dimmer = less current
     display.setFont(u8g2_font_6x12_tr);
     message("Linklite remote", "starting...");
 }
@@ -259,7 +264,7 @@ void Ui::worker() {
                     cache(ls[probeIdx_++ % ls.size()].number)->probe = true;
                 }
             }
-            vTaskDelay(pdMS_TO_TICKS(5));
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
     }
 }

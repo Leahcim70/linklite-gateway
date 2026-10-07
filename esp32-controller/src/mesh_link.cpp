@@ -29,8 +29,18 @@ void onNotify(NimBLERemoteCharacteristic *, uint8_t *data, size_t len, bool) {
 
 }  // namespace
 
+// Power/heat vs range and speed. Override at build time (platformio.ini build_flags).
+#ifndef BLE_TX_DBM
+#define BLE_TX_DBM 0  // radio transmit power; the light is usually a few metres away. Raise if it goes "offline".
+#endif
+#ifndef BLE_CONN_MIN
+#define BLE_CONN_MIN 24  // connection interval, 1.25 ms units: 30-40 ms (command latency +~20 ms, far fewer wake-ups)
+#define BLE_CONN_MAX 32
+#endif
+
 void MeshLink::begin() {
     NimBLEDevice::init("");
+    NimBLEDevice::setPower(BLE_TX_DBM);
     NimBLEDevice::setMTU(185);
     chunks = xQueueCreate(48, sizeof(Chunk));
 }
@@ -76,7 +86,7 @@ bool MeshLink::connect(const NimBLEAddress &address, uint32_t timeoutMs) {
     if (client_ == nullptr) client_ = NimBLEDevice::createClient();
     client_->setConnectTimeout(timeoutMs);
     if (!client_->connect(address)) return false;
-    client_->updateConnParams(6, 12, 0, 400);  // ask for the fastest link (7.5-15 ms): quicker commands
+    client_->updateConnParams(BLE_CONN_MIN, BLE_CONN_MAX, 0, 400);
     client_->getServices(true);  // discover once; later lookups must not refresh (that frees the characteristics)
     xQueueReset(chunks);
     sar_.clear();

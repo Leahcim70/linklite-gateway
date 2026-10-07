@@ -13,6 +13,12 @@
 #define BOOT_BUTTON_PIN 0
 #endif
 
+// Power/heat: the CPU does not need full speed (Bluetooth works from 80 MHz).
+// Override at build time, e.g. -DCPU_MHZ=160.
+#ifndef CPU_MHZ
+#define CPU_MHZ 80
+#endif
+
 MeshController controller;
 Ui ui(controller);
 bool allOn = true;  // last "all lights" command; refreshed from Light 1 on connect
@@ -178,6 +184,7 @@ void toggleAll() {
 }
 
 void setup() {
+    setCpuFrequencyMhz(CPU_MHZ);
     Serial.begin(115200);
     uint32_t start = millis();
     while (!Serial && millis() - start < 3000) delay(10);  // let the USB console attach
@@ -227,5 +234,5 @@ void loop() {
     }
 
     ui.loop();
-    delay(5);
+    delay(ui.screenOn() ? 10 : 20);  // poll the buttons less often while the screen is off (saves power)
 }
