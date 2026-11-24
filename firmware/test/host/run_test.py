@@ -7,7 +7,7 @@ Builds src/mesh_crypto.cpp, mesh_core.cpp and mesh_prov.cpp for this computer
 (needs mbedTLS 3: macOS `brew install mbedtls@3`, Debian/Ubuntu `libmbedtls-dev`) into test/host/harness.cpp and compares:
   - key derivation (k2/k3/k4)
   - outgoing access messages: app key and device key, unsegmented and segmented
-  - proxy filter configuration message
+  - proxy allowlist configuration and Network ID / Node Identity advertisements
   - decoding messages built by mesh.py, including segmented ones
   - provisioning confirmation, encrypted provisioning data and device key
   - P-256 ECDH shared secret
@@ -90,6 +90,23 @@ def main():
               f"{nid:02x} {mesh.k4(app_key):02x} {enc.hex()} {priv.hex()} {mesh.k3(net_key).hex()}")
         counts["keys"] = counts.get("keys", 0) + 1
 
+        network_ad = b"\x00" + mesh.k3(net_key)
+        check("network advertisement", h("advert", network_ad.hex()), "1")
+        identity_key = mesh.k1(net_key, mesh.s1(b"nkik"), b"id128\x01")
+        random_id = os.urandom(8)
+        node = rng.randrange(1, 0x7FFF)
+        node_hash = mesh.aes_ecb(identity_key, bytes(6) + random_id + node.to_bytes(2, "big"))[8:]
+        node_ad = b"\x01" + node_hash + random_id
+        check("node identity", h("advert", node_ad.hex(), f"{node:x}"), "1")
+        check("unknown node", h("advert", node_ad.hex(), f"{node+1:x}"), "0")
+        check("empty node list", h("advert", node_ad.hex()), "0")
+        bad_hash = node_ad[:1] + bytes([node_ad[1] ^ 1]) + node_ad[2:]
+        check("bad identity hash", h("advert", bad_hash.hex(), f"{node:x}"), "0")
+        for ad in (network_ad, node_ad):
+            for length in range(len(ad)):
+                check("truncated advertisement", h("advert", ad[:length].hex() or "-", f"{node:x}"), "0")
+        counts["advert"] = counts.get("advert", 0) + 1
+
         for _ in range(5):
             dst = rng.randrange(1, 0x10000)
             seq = rng.randrange(1 << 24 - 1)
@@ -113,10 +130,13 @@ def main():
             check("recv", out, f"{light.src:04x} {src:04x} {opcode:x} {params.hex()}".strip(), f"segments={len(pdus)}")
             counts["recv"] = counts.get("recv", 0) + 1
 
-        seq = rng.randrange(1 << 24)
+        seq = rng.randrange((1 << 24) - 1)
         check("filter", h("filter", f"{src:x}", f"{seq:x}"),
-              net._net_pdu(1, 0, seq, 0x0000, b"\x00\x01", proxy=True).hex())
+              net._net_pdu(1, 0, seq, 0x0000, b"\x00\x00", proxy=True).hex())
+        check("filteradd", h("filteradd", f"{src:x}", f"{seq+1:x}"),
+              net._net_pdu(1, 0, seq+1, 0x0000, b"\x01" + struct.pack(">HHHH", src, 0xFFFF, 0xD000, 0xC001), proxy=True).hex())
         counts["filter"] = counts.get("filter", 0) + 1
+        counts["filteradd"] = counts.get("filteradd", 0) + 1
 
     # Provisioning math, mirroring mesh.provision()
     for _ in range(50):

@@ -3,7 +3,9 @@
 //
 //   keys NETKEY APPKEY IV                  -> NID AID ENCKEY PRIVACYKEY NETWORKID
 //   build SRC DST DEVKEY|- TTL SEQ PAYLOAD -> PDU [PDU...]   (seq increments per PDU)
-//   filter SRC SEQ                         -> PDU
+//   filter SRC SEQ                         -> PDU (empty allowlist)
+//   filteradd SRC SEQ                      -> PDU (controller, broadcast, groups)
+//   advert DATA [NODE...]                 -> 1 if a proxy advertisement belongs to this network
 //   recv PDU DEVKEY|-                      -> SRC DST OPCODE PARAMS | none | pending
 //   rand HEX                               -> ok   (bytes returned by the next meshRandom calls)
 //   prov SECRET INPUTS RANDD CONFD NETKEY IV ADDR -> RANDP CONFP CHECK DATA DEVKEY
@@ -83,7 +85,19 @@ int main() {
         } else if (cmd == "filter") {
             std::string src, seq;
             in >> src >> seq;
-            printf("%s\n", hex(core.buildProxyFilterAcceptAll(strtoul(src.c_str(), 0, 16),
+            printf("%s\n", hex(core.buildProxyFilterAllowlist(strtoul(src.c_str(), 0, 16),
+                                                              strtoul(seq.c_str(), 0, 16))).c_str());
+        } else if (cmd == "advert") {
+            std::string data, node;
+            in >> data;
+            Bytes bytes = unhex(data);
+            std::vector<uint16_t> nodes;
+            while (in >> node) nodes.push_back(strtoul(node.c_str(), 0, 16));
+            printf("%d\n", core.matchesProxyAdvertisement(bytes.data(), bytes.size(), nodes));
+        } else if (cmd == "filteradd") {
+            std::string src, seq;
+            in >> src >> seq;
+            printf("%s\n", hex(core.buildProxyFilterAddresses(strtoul(src.c_str(), 0, 16),
                                                               strtoul(seq.c_str(), 0, 16))).c_str());
         } else if (cmd == "recv") {
             std::string pdu, dk;

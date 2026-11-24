@@ -14,6 +14,7 @@
 #include "mesh_core.h"
 #include "mesh_link.h"
 #include "store.h"
+#include "color.h"
 
 struct LightState {
     bool known = false;  // false when the light did not answer
@@ -30,9 +31,14 @@ public:
     // The controller is used by the UI's background worker and by the main task (console,
     // pairing): hold a Guard around any use.
     struct Guard {
-        explicit Guard(MeshController &c) : c_(c) { xSemaphoreTake(c_.mutex_, portMAX_DELAY); }
-        ~Guard() { xSemaphoreGive(c_.mutex_); }
+        explicit Guard(MeshController &c, TickType_t wait = portMAX_DELAY)
+            : c_(c), locked_(xSemaphoreTake(c_.mutex_, wait) == pdTRUE) {}
+        ~Guard() { if (locked_) xSemaphoreGive(c_.mutex_); }
+        explicit operator bool() const { return locked_; }
+        Guard(const Guard &) = delete;
+        Guard &operator=(const Guard &) = delete;
         MeshController &c_;
+        bool locked_;
     };
 
     // Connect through the nearest light of the network (lights relay for each other).
@@ -58,6 +64,8 @@ public:
     // Control; with confirm (default) each returns true when the light reports the new value
     // back (can take seconds); without it, returns as soon as the command is sent.
     bool setPower(const Light &light, bool on, bool confirm = true);
+    bool setColor(const Light &light, RgbColor rgb);
+    bool getColor(const Light &light, RgbColor &rgb);
     bool setBrightness(const Light &light, int percent, bool confirm = true);  // 1-100
     bool setTemperature(const Light &light, int kelvin, bool confirm = true);  // 2700-6500
     bool getState(const Light &light, LightState &out, uint32_t timeoutMs = 2500);
@@ -68,6 +76,7 @@ public:
     std::vector<FoundDevice> scanNew(uint32_t ms = 6000);
     // Pair one of them; it becomes "Light <number>" (lowest free number).
     bool pair(const FoundDevice &device, int &number, String &error);
+    bool configureLight(int number, String &error);
     // Reset a light (it returns to pairing mode) and forget it. `force` forgets it
     // even when it can't be reached.
     bool remove(int number, bool force, String &error);
@@ -85,6 +94,8 @@ private:
     void handleUnsolicited(const AccessMessage &msg);
     void sendTime(uint16_t dst, uint8_t flags);
     bool setDp(const Light &light, const uint8_t *item, size_t itemLen, uint8_t dp, uint32_t value, bool confirm);
+    void rememberSigOnOff(const Light &light);
+    bool getSigPower(const Light &light, LightState &out, uint32_t timeoutMs);
     bool sendProxyFilter();
     bool provision(uint16_t address, uint8_t devKey[16], uint8_t &elements, String &error);
     bool configure(const Light &light, String &error);
@@ -94,5 +105,5 @@ private:
     Store store_;
     MeshCore core_;
     MeshLink link_;
-    Light pending_;  // light being paired (not saved until configured)
+    uint8_t powerTid_ = 0;
 };

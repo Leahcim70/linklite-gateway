@@ -67,6 +67,7 @@ RTC_DATA_ATTR static struct {
 } lastProxy;
 
 bool MeshController::begin() {
+    powerTid_ = esp_random();  // avoid restarting every boot with the same transaction ID
     mutex_ = xSemaphoreCreateMutex();
     Serial.println("[boot] storage...");
     if (!store_.begin()) return false;
@@ -80,8 +81,6 @@ bool MeshController::begin() {
 }
 
 const uint8_t *MeshController::devKeyFor(uint16_t src) {
-    if (pending_.address != 0 && src >= pending_.address && src < pending_.address + pending_.elements)
-        return pending_.devKey;
     const Light *l = store_.lightByAddress(src);
     return l ? l->devKey : nullptr;
 }
@@ -165,7 +164,8 @@ void MeshController::poll() {
 }
 
 bool MeshController::sendProxyFilter() {
-    return link_.send(PDU_PROXY_CONFIG, core_.buildProxyFilterAcceptAll(store_.src, store_.nextSeq()));
+    return link_.send(PDU_PROXY_CONFIG, core_.buildProxyFilterAllowlist(store_.src, store_.nextSeq())) &&
+           link_.send(PDU_PROXY_CONFIG, core_.buildProxyFilterAddresses(store_.src, store_.nextSeq()));
 }
 
 
@@ -238,7 +238,9 @@ bool MeshController::ensureConnected() {
     }
     FoundDevice proxy;
     uint32_t tScan = millis();
-    bool seen = link_.findProxy(core_.networkId(), 5000, proxy);
+    std::vector<uint16_t> nodes;
+    for (const Light &light : store_.lights) nodes.push_back(light.address);
+    bool seen = link_.findProxy(core_, nodes, 5000, proxy);
     Serial.printf("[conn] scan %lu ms\n", (unsigned long)(millis() - tScan));
     if (!seen) {
         Serial.println("No light of the network found (powered? another controller connected?)");
@@ -284,14 +286,72 @@ bool MeshController::setDp(const Light &light, const uint8_t *item, size_t itemL
 }
 
 bool MeshController::setPower(const Light &light, bool on, bool confirm) {
-    uint8_t item[3] = {DP_POWER, DP_BOOL, (uint8_t)on};
-    return setDp(light, item, sizeof(item), DP_POWER, on, confirm);
+    if (!light.sigOnOff) {
+        uint8_t item[3] = {DP_POWER, DP_BOOL, (uint8_t)on};
+        if (setDp(light, item, sizeof(item), DP_POWER, on, confirm)) return true;
+        if (!confirm) return false;
+    }
+    if (!(confirm ? ensureReady() : ensureConnected())) return false;
+    const uint8_t set[] = {0x82, uint8_t(confirm ? 0x02 : 0x03), uint8_t(on), powerTid_++};
+    if (!confirm) return sendAccess(light.address, set, sizeof(set));
+    Bytes st;
+    if (!request(light.address, set, sizeof(set), nullptr, 0x8204, st, 2000, 2) ||
+        (st.size() != 1 && st.size() != 3) || st[0] != uint8_t(on)) return false;
+    rememberSigOnOff(light);
+    return true;
+}
+
+void MeshController::rememberSigOnOff(const Light &light) {
+    if (light.sigOnOff) return;
+    if (Light *saved = store_.light(light.number)) {
+        saved->sigOnOff = true;
+        if (!store_.save()) Serial.println("Could not save Generic OnOff preference");
+    }
+    Serial.println("  using standard Generic OnOff for this light");
+}
+
+bool MeshController::getSigPower(const Light &light, LightState &out, uint32_t timeoutMs) {
+    const uint8_t get[] = {0x82, 0x01};
+    Bytes st;
+    if (!request(light.address, get, sizeof(get), nullptr, 0x8204, st, timeoutMs, 1) ||
+        (st.size() != 1 && st.size() != 3) || st[0] > 1) return false;
+    out.known = true;
+    out.power = st[0];
+    rememberSigOnOff(light);
+    return true;
 }
 
 bool MeshController::setBrightness(const Light &light, int percent, bool confirm) {
     uint8_t item[6] = {DP_BRIGHTNESS, DP_VALUE};
     put32(item + 2, constrain(percent, 1, 100));
     return setDp(light, item, sizeof(item), DP_BRIGHTNESS, constrain(percent, 1, 100), confirm);
+}
+
+bool MeshController::setColor(const Light &light, RgbColor rgb) {
+    if (!ensureReady()) return false;
+    HslColor color = rgbToHsl(rgb);
+    uint8_t payload[11] = {0x82, 0x76};
+    putLE16(payload + 2, color.lightness);
+    putLE16(payload + 4, color.hue);
+    putLE16(payload + 6, color.saturation);
+    payload[8] = powerTid_++;
+    // Explicit zero transition/delay: confirmation describes the final color.
+    Bytes status;
+    if (!request(light.address, payload, sizeof(payload), nullptr, 0x8278, status, 2500, 2) ||
+        (status.size() != 6 && status.size() != 7)) return false;
+    return memcmp(status.data(), payload + 2, 6) == 0;
+}
+
+bool MeshController::getColor(const Light &light, RgbColor &rgb) {
+    if (!ensureReady()) return false;
+    const uint8_t get[] = {0x82, 0x6D};
+    Bytes status;
+    if (!request(light.address, get, sizeof(get), nullptr, 0x8278, status, 2500, 2) ||
+        (status.size() != 6 && status.size() != 7)) return false;
+    HslColor color{uint16_t(status[0] | status[1] << 8), uint16_t(status[2] | status[3] << 8),
+                   uint16_t(status[4] | status[5] << 8)};
+    rgb = hslToRgb(color);
+    return true;
 }
 
 bool MeshController::setTemperature(const Light &light, int kelvin, bool confirm) {
@@ -308,6 +368,7 @@ bool MeshController::setTemperature(const Light &light, int kelvin, bool confirm
 bool MeshController::getState(const Light &light, LightState &out, uint32_t timeoutMs) {
     out = LightState();
     if (!ensureReady()) return false;
+    if (light.sigOnOff) return getSigPower(light, out, timeoutMs);
     const uint8_t ids[] = {DP_POWER, DP_BRIGHTNESS, DP_TEMPERATURE};
     uint8_t payload[3 + 2 + sizeof(ids)];
     memcpy(payload, TUYA_DP_GET, 3);
@@ -321,12 +382,12 @@ bool MeshController::getState(const Light &light, LightState &out, uint32_t time
     AccessMessage msg;
     while (uint32_t left = remaining(start, timeoutMs)) {
         if (dps.count(DP_POWER) && dps.count(DP_BRIGHTNESS) && dps.count(DP_TEMPERATURE)) break;
-        if (shouldCancel && shouldCancel()) break;
+        if (shouldCancel && shouldCancel()) return false;
         if (!nextMessage(msg, left < 20 ? left : 20)) continue;  // short slices so a cancel is noticed quickly
         if (msg.src == light.address && msg.opcode == OP_TUYA_STATUS && !msg.params.empty() && msg.params[0] == 0x01)
             parseDps(msg.params, 1, dps);
     }
-    if (!dps.count(DP_POWER)) return false;
+    if (!dps.count(DP_POWER)) return getSigPower(light, out, timeoutMs);
     out.known = true;
     out.power = dps[DP_POWER];
     out.brightness = dps.count(DP_BRIGHTNESS) ? dps[DP_BRIGHTNESS] : 0;
@@ -423,7 +484,7 @@ bool MeshController::configure(const Light &light, String &error) {
     Serial.println("  adding app key");
     uint8_t addKey[20] = {0x00, 0x00, 0x00, 0x00};  // opcode, NetKeyIndex 0 / AppKeyIndex 0
     memcpy(addKey + 4, store_.appKey, 16);
-    if (!request(node, addKey, sizeof(addKey), dk, OP_APPKEY_STATUS, st) || st.empty() || (st[0] != 0 && st[0] != 6)) {
+    if (!request(node, addKey, sizeof(addKey), dk, OP_APPKEY_STATUS, st) || st.empty() || st[0] != 0) {
         error = "adding the app key failed";
         return false;
     }
@@ -458,7 +519,7 @@ bool MeshController::configure(const Light &light, String &error) {
         putLE16(bind + 2, m.first);
         putLE16(bind + 4, 0);
         memcpy(bind + 6, m.second.data(), m.second.size());
-        if (!request(node, bind, 6 + m.second.size(), dk, OP_MODEL_APP_STATUS, st)) {
+        if (!request(node, bind, 6 + m.second.size(), dk, OP_MODEL_APP_STATUS, st) || st.empty() || st[0] != 0) {
             error = "binding a model failed";
             return false;
         }
@@ -480,9 +541,9 @@ bool MeshController::configure(const Light &light, String &error) {
     putLE16(sub + 2, node);
     putLE16(sub + 4, 0xC001);
     putLE16(sub + 6, 0x1000);
-    if (!request(node, pub, sizeof(pub), dk, OP_PUBLICATION_STATUS, st) ||
+    if (!request(node, pub, sizeof(pub), dk, OP_PUBLICATION_STATUS, st) || st.empty() || st[0] != 0 ||
         !request(node, transmit, sizeof(transmit), dk, OP_NET_TRANSMIT_STATUS, st) ||
-        !request(node, sub, sizeof(sub), dk, OP_SUBSCRIPTION_STATUS, st)) {
+        !request(node, sub, sizeof(sub), dk, OP_SUBSCRIPTION_STATUS, st) || st.empty() || st[0] != 0) {
         error = "final setup step failed";
         return false;
     }
@@ -514,25 +575,58 @@ bool MeshController::pair(const FoundDevice &device, int &number, String &error)
         link_.disconnect();
         return false;
     }
-    // Configure over the same connection: the light drops a new pairing if the
-    // provisioning link closes before setup is done. It is a mesh proxy now.
-    pending_ = light;
-    bool ok = link_.switchToProxy() && sendProxyFilter();
-    delay(100);
-    ok = ok && configure(light, error);
-    pending_ = Light();
-    if (!ok) {
-        if (error.isEmpty()) error = "the light disconnected during setup";
+    light.configured = false;
+    if (!store_.addLight(light)) {
+        error = "could not save the provisioned light; export a backup before restarting";
         link_.disconnect();
         return false;
     }
-    store_.addLight(light);  // keep the connection: it is our proxy now
+    lastProxy.valid = true;
+    lastProxy.type = device.address.getType();
+    strncpy(lastProxy.text, device.address.toString().c_str(), sizeof(lastProxy.text) - 1);
+    lastProxy.text[sizeof(lastProxy.text) - 1] = 0;
+    saveProxy();
+    // Try the existing link first (needed by some Telink lights). Other devices
+    // disconnect while switching to the standard proxy service: reconnect once.
+    bool ok = link_.switchToProxy() && sendProxyFilter();
+    delay(100);
+    ok = ok && configure(light, error);
+    if (!ok) {
+        Serial.println("  reconnecting to finish setup");
+        link_.disconnect();
+        delay(500);
+        error = "";
+        ok = link_.connectProxy(device.address, 5000) && sendProxyFilter();
+        delay(100);
+        ok = ok && configure(light, error);
+    }
+    if (!ok) {
+        if (error.isEmpty()) error = "the light disconnected during setup";
+        error += String("; keys saved as Light ") + number + ", retry with 'configure " + number + "'";
+        link_.disconnect();
+        return false;
+    }
+    store_.light(number)->configured = true;
+    if (!store_.save()) {
+        error = "could not save configuration status";
+        return false;
+    }
+    return true;
+}
+
+bool MeshController::configureLight(int number, String &error) {
+    Light *light = store_.light(number);
+    if (!light) { error = "no such light"; return false; }
+    if (!ensureReady()) { error = "could not connect to the light"; return false; }
+    if (!configure(*light, error)) return false;
+    light->configured = true;
+    if (!store_.save()) { error = "could not save configuration status"; return false; }
     return true;
 }
 
 bool MeshController::forget(int number) {
     if (store_.light(number) == nullptr) return false;
-    store_.removeLight(number);
+    if (!store_.removeLight(number)) return false;
     if (store_.lights.empty()) link_.disconnect();
     return true;
 }
@@ -544,16 +638,19 @@ bool MeshController::remove(int number, bool force, String &error) {
         return false;
     }
     bool reset = false;
-    if (ensureConnected()) {
+    if (ensureReady()) {
         const uint8_t nodeReset[2] = {0x80, 0x49};
         Bytes st;
         reset = request(light->address, nodeReset, sizeof(nodeReset), light->devKey, OP_NODE_RESET_STATUS, st, 3000, 2);
     }
     if (!reset && !force) {
-        error = "the light did not confirm the reset (is it powered?). 'remove N force' forgets it anyway";
+        error = "the light did not confirm the reset; its keys have been kept";
         return false;
     }
-    store_.removeLight(number);
+    if (!store_.removeLight(number)) {
+        error = "could not save removal; the light may already be reset, but its keys have been kept";
+        return false;
+    }
     if (store_.lights.empty()) link_.disconnect();
     return true;
 }

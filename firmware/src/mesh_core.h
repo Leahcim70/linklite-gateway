@@ -23,6 +23,7 @@ class MeshCore {
 public:
     void setKeys(const uint8_t netKey[16], const uint8_t appKey[16], uint32_t ivIndex);
     const uint8_t *networkId() const { return networkId_; }
+    bool matchesProxyAdvertisement(const uint8_t *data, size_t len, const std::vector<uint16_t> &nodes) const;
 
     // Encrypt an access message from `src` to `dst` with `devKey` (a light's device key)
     // or, when devKey is null, the app key. Returns the network PDUs to send: one if it
@@ -30,9 +31,10 @@ public:
     std::vector<Bytes> buildAccess(uint16_t src, uint16_t dst, const uint8_t *devKey, const uint8_t *payload,
                                    size_t len, uint8_t ttl, const std::function<uint32_t()> &nextSeq);
 
-    // Proxy configuration message "Set Filter Type: reject list" (empty), so the proxy
-    // forwards every message to us (the default accept list would forward nothing).
-    Bytes buildProxyFilterAcceptAll(uint16_t src, uint32_t seq);
+    // Reset to an empty allowlist, then add our address, broadcasts and the configured groups.
+    // Some Tuya proxies confirm a reject list but silently drop unicast responses.
+    Bytes buildProxyFilterAllowlist(uint16_t src, uint32_t seq);
+    Bytes buildProxyFilterAddresses(uint16_t src, uint32_t seq);
 
     // Process a received network PDU. Returns true and fills `out` when it completes an
     // access message we can decrypt (app key, or device key from `devKeyFor(src)`).
@@ -54,6 +56,7 @@ private:
     std::map<uint32_t, Partial> partial_;  // key: src << 16 | seqZero
 
     uint8_t appKey_[16] = {0}, encKey_[16] = {0}, privacyKey_[16] = {0}, networkId_[8] = {0};
+    uint8_t identityKey_[16] = {0};
     uint8_t nid_ = 0, aid_ = 0;
     uint32_t iv_ = 0;
 };

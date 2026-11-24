@@ -96,6 +96,8 @@ String Store::exportJson() {
         o["address"] = l.address;
         o["dev_key"] = toHex(l.devKey, 16);
         o["elements"] = l.elements;
+        o["configured"] = l.configured;
+        o["sig_onoff"] = l.sigOnOff;
     }
     String out;
     serializeJson(doc, out);
@@ -119,6 +121,8 @@ bool Store::importJson(const String &json, String &error) {
         l.number = o["number"] | 0;
         l.address = o["address"] | 0;
         l.elements = o["elements"] | 1;
+        l.configured = o["configured"] | true;
+        l.sigOnOff = o["sig_onoff"] | false;
         if (l.number < 1 || l.number > MAX_LIGHTS || l.address == 0 || !fromHex(o["dev_key"], l.devKey, 16)) {
             error = "bad light entry";
             return false;
@@ -170,16 +174,20 @@ const Light *Store::lightByAddress(uint16_t address) const {
     return nullptr;
 }
 
-void Store::addLight(const Light &light) {
+bool Store::addLight(const Light &light) {
     lights.push_back(light);
     std::sort(lights.begin(), lights.end(), [](const Light &a, const Light &b) { return a.number < b.number; });
     if (light.address + light.elements > nextAddress) nextAddress = light.address + light.elements;
-    save();
+    return save();
 }
 
 bool Store::removeLight(int number) {
     auto it = std::find_if(lights.begin(), lights.end(), [&](const Light &l) { return l.number == number; });
     if (it == lights.end()) return false;
+    Light removed = *it;
+    size_t index = it - lights.begin();
     lights.erase(it);
-    return save();
+    if (save()) return true;
+    lights.insert(lights.begin() + index, removed);
+    return false;
 }

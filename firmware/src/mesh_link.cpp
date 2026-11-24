@@ -64,7 +64,7 @@ std::vector<FoundDevice> MeshLink::scanUnprovisioned(uint32_t ms) {
     return found;
 }
 
-bool MeshLink::findProxy(const uint8_t networkId[8], uint32_t ms, FoundDevice &out) {
+bool MeshLink::findProxy(const MeshCore &network, const std::vector<uint16_t> &nodes, uint32_t ms, FoundDevice &out) {
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setActiveScan(true);
     scan->setDuplicateFilter(0);  // else the controller drops the scan response that carries the service data
@@ -76,8 +76,7 @@ bool MeshLink::findProxy(const uint8_t networkId[8], uint32_t ms, FoundDevice &o
         for (int i = 0; i < results.getCount(); i++) {
             const NimBLEAdvertisedDevice *dev = results.getDevice(i);
             std::string data = dev->getServiceData(NimBLEUUID(PROXY_SERVICE));
-            // Network ID advertisement: type 0x00 + 8-byte Network ID
-            if (data.size() >= 9 && (uint8_t)data[0] == 0x00 && memcmp(data.data() + 1, networkId, 8) == 0 &&
+            if (network.matchesProxyAdvertisement(reinterpret_cast<const uint8_t *>(data.data()), data.size(), nodes) &&
                 (!found || dev->getRSSI() > out.rssi)) {
                 out = FoundDevice(dev->getAddress(), dev->getRSSI());
                 found = true;
@@ -186,6 +185,8 @@ bool MeshLink::connectProxyFast(const NimBLEAddress &address, uint32_t timeoutMs
 bool MeshLink::completeSetup() {
     if (in_ != nullptr) return true;
     if (!connected()) return false;
+    // The fast connection skipped this; finish it before sending proxy configuration.
+    if (!client_->exchangeMTU()) return false;
     if (!useCharacteristics(PROXY_IN, PROXY_OUT)) return false;  // discovery + subscribe, as in a normal connect
     inHandle_ = 0;
     return true;

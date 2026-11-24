@@ -40,7 +40,11 @@ def main():
     start = time.time()
     while ser is None and time.time() - start < 10:  # the port re-appears after the reset
         try:
-            ser = serial.Serial(port, 115200, timeout=0.2)
+            ser = serial.Serial(port=None, baudrate=115200, timeout=0.2)
+            ser.dtr = False
+            ser.rts = False
+            ser.port = port
+            ser.open()
         except (serial.SerialException, OSError):
             time.sleep(0.2)
     if ser is None:

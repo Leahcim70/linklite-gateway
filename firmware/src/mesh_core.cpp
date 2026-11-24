@@ -21,8 +21,24 @@ void MeshCore::setKeys(const uint8_t netKey[16], const uint8_t appKey[16], uint3
     iv_ = ivIndex;
     k2(netKey, &nid_, encKey_, privacyKey_);
     k3(netKey, networkId_);
+    uint8_t salt[16];
+    s1(reinterpret_cast<const uint8_t *>("nkik"), 4, salt);
+    k1(netKey, 16, salt, reinterpret_cast<const uint8_t *>("id128\x01"), 6, identityKey_);
     aid_ = k4(appKey);
     partial_.clear();
+}
+
+bool MeshCore::matchesProxyAdvertisement(const uint8_t *data, size_t len, const std::vector<uint16_t> &nodes) const {
+    if (len == 9 && data[0] == 0) return memcmp(data + 1, networkId_, 8) == 0;
+    if (len != 17 || data[0] != 1) return false;
+    // Node Identity: hash = last 8 bytes of AES(IdentityKey, padding || random || primary address).
+    uint8_t input[16] = {0}, hash[16];
+    memcpy(input + 6, data + 9, 8);
+    for (uint16_t node : nodes) {
+        put16(input + 14, node);
+        if (aesEcb(identityKey_, input, hash) && memcmp(hash + 8, data + 1, 8) == 0) return true;
+    }
+    return false;
 }
 
 void MeshCore::appNonce(bool dev, uint32_t seq, uint16_t src, uint16_t dst, uint8_t out[13]) const {
@@ -98,9 +114,14 @@ std::vector<Bytes> MeshCore::buildAccess(uint16_t src, uint16_t dst, const uint8
     return out;
 }
 
-Bytes MeshCore::buildProxyFilterAcceptAll(uint16_t src, uint32_t seq) {
-    const uint8_t setFilterType[2] = {0x00, 0x01};  // opcode Set Filter Type, type = reject list
+Bytes MeshCore::buildProxyFilterAllowlist(uint16_t src, uint32_t seq) {
+    const uint8_t setFilterType[2] = {0x00, 0x00};  // Set Filter Type: accept list
     return netPdu(1, 0, seq, src, 0x0000, setFilterType, 2, true);
+}
+
+Bytes MeshCore::buildProxyFilterAddresses(uint16_t src, uint32_t seq) {
+    const uint8_t addresses[] = {0x01, uint8_t(src >> 8), uint8_t(src), 0xFF, 0xFF, 0xD0, 0x00, 0xC0, 0x01};
+    return netPdu(1, 0, seq, src, 0x0000, addresses, sizeof(addresses), true);
 }
 
 bool MeshCore::decodeNet(const uint8_t *pdu, size_t len, uint8_t &ctl, uint32_t &seq, uint16_t &src, uint16_t &dst,

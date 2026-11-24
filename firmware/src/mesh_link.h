@@ -26,8 +26,8 @@ public:
 
     // Lights in pairing mode (advertising Mesh Provisioning), strongest first.
     std::vector<FoundDevice> scanUnprovisioned(uint32_t ms);
-    // Strongest light of our network (Mesh Proxy advertisement with our Network ID).
-    bool findProxy(const uint8_t networkId[8], uint32_t ms, FoundDevice &out);
+    // Strongest proxy advertising our Network ID or a saved node's authenticated Node Identity.
+    bool findProxy(const MeshCore &network, const std::vector<uint16_t> &nodes, uint32_t ms, FoundDevice &out);
 
     // Connect for provisioning (Mesh Provisioning characteristics) or as a proxy client.
     bool connectProvisioning(const NimBLEAddress &address);

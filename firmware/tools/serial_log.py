@@ -21,7 +21,11 @@ deadline = time.time() + seconds
 ser = None
 while ser is None and time.time() < deadline:  # native USB re-enumerates after reset
     try:
-        ser = serial.Serial(port, 115200, timeout=0.5)
+        ser = serial.Serial(port=None, baudrate=115200, timeout=0.5)
+        ser.dtr = False
+        ser.rts = False
+        ser.port = port
+        ser.open()
         attrs = termios.tcgetattr(ser.fd)
         attrs[2] &= ~termios.HUPCL  # closing the port must not reset the board into the bootloader
         termios.tcsetattr(ser.fd, termios.TCSANOW, attrs)

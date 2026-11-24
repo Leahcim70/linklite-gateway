@@ -12,6 +12,8 @@ struct Light {
     uint16_t address = 0;   // mesh unicast address; never reused
     uint8_t devKey[16] = {0};
     uint8_t elements = 1;
+    bool configured = true;
+    bool sigOnOff = false;      // standard Generic OnOff instead of Linklite's vendor DP1
 };
 
 class Store {
@@ -30,7 +32,7 @@ public:
     int freeNumber() const;      // lowest free light number, or -1 when 100 lights exist
     Light *light(int number);
     const Light *lightByAddress(uint16_t address) const;
-    void addLight(const Light &light);
+    bool addLight(const Light &light);
     bool removeLight(int number);
 
     uint8_t netKey[16] = {0};
