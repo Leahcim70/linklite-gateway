@@ -243,9 +243,8 @@ Commands are queued, and HTTP errors are reported instead of assuming success.
    (on/off and brightness, no color). After the restart say "Alexa, discover devices".
 
 The ESP32 must be reachable from the Home Assistant host at port 80. No MQTT broker is required.
-Installed as `packages/megalight.yaml` on HA 2026.11.1 on 2026-11-12. HA configuration check and
-live power, RGB, brightness, zero/off and independent-band tests passed; original light values restored.
-The previous package is backed up as `megalight.yaml.before-ttgo-20261112` beside the deployed file.
+Tested on Home Assistant 2026.11.1: configuration check and live power, RGB, brightness, zero/off and
+independent-band tests passed.
 For older Home Assistant versions, check support for modern `template: - light:` and REST command
 Digest authentication before copying it unchanged.
 
