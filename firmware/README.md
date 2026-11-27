@@ -220,8 +220,7 @@ The actual state is polled every 30 seconds and refreshed immediately after each
 Commands are queued, and HTTP errors are reported instead of assuming success.
 
 1. Replace the example address `192.168.1.50` in the four URLs of the package with the TTGO's address, and reserve that address in the router.
-2. Copy the package to `/config/packages/megalight.yaml` on Home Assistant. Replace the existing
-   MegaLight package; do not load both versions.
+2. Copy the package to `/config/packages/megalight.yaml` on Home Assistant.
 3. In `/config/secrets.yaml`, add `linklite_password: "YOUR_GATEWAY_PASSWORD"` using the current
    gateway login password (not the home WLAN password).
 4. Merge this into the existing `homeassistant:` section of `/config/configuration.yaml`:
@@ -234,9 +233,9 @@ Commands are queued, and HTTP errors are reported instead of assuming success.
    If packages are already enabled, use the existing folder. Do not add a second `homeassistant:` key.
 5. Check the Home Assistant configuration and reload REST, Template entities and Scripts (or restart).
    Restart Home Assistant once for the new light group. Add `light.megalight_alle_bander` to your dashboard
-   and point existing automations at it; hide the single-band lights if they are not needed.
-   Existing Band 1 entity IDs remain unchanged. All bands share the command queue and retain their own color and brightness.
-   Existing calls to `script.megalight_band_befehl` still target Band 1; pass `light: 2` for Band 2.
+   and use it in automations; hide the single-band lights if they are not needed.
+   All bands share the command queue and retain their own color and brightness.
+   `script.megalight_band_befehl` targets Band 1 unless `light: N` is passed.
    Brightness zero turns the selected band off.
    The group shows on while any band is on.
    Alexa: the package also enables Emulated Hue on port 80 and exposes only the group as "Lichtband"
