@@ -1,6 +1,6 @@
 # Firmware
 
-ESP32 firmware for the Linklite Remote. Overview, wiring and quick start are in the [top-level README](../README.md);
+ESP32 firmware for the Linklite Gateway and remote. Overview, wiring and quick start are in the [top-level README](../README.md);
 build settings and notes in [`../docs/DEVELOPMENT.md`](../docs/DEVELOPMENT.md).
 
 ```sh

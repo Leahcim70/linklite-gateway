@@ -1,4 +1,4 @@
-# Linklite Remote: common tasks. Run `make` or `make help` for the list.
+# Linklite Gateway: common tasks. Run `make` or `make help` for the list.
 
 PY      := .venv/bin/python
 ESP     := firmware
@@ -16,7 +16,7 @@ NEED_BOARD = @test -n "$(PORT)" || (echo "No ESP32 found on USB (plug it in, or 
         esp-list esp-scan esp-pair esp-status esp-stats esp-backup esp-restore esp-clean
 
 help:
-	@echo "Linklite Remote -- make targets"
+	@echo "Linklite Gateway -- make targets"
 	@echo ""
 	@echo "Setup"
 	@echo "  setup                     Python virtualenv with the tools' dependencies (.venv)"

@@ -1,18 +1,17 @@
-# Linklite Remote
+# Linklite Gateway
 
-A **standalone ESP32 remote** for Linklite / Tuya **Bluetooth-mesh lights** (tested with the Tolifo Konway KW-300B Pro): no phone, no cloud,
-no account. It runs its own mesh network, pairs lights, and controls power, brightness and colour
-temperature from four buttons and a small OLED. A battery build sleeps between presses and reacts
-in about a second.
+An **ESP32 Wi-Fi gateway and standalone remote** for Linklite / Tuya **Bluetooth-mesh lights**: no phone, no cloud,
+no account. It runs its own mesh network and pairs lights.
 
-This fork also turns a classic ESP32 into an always-on **Wi-Fi gateway** for the same mesh: a local web page,
-an HTTP API and a Home Assistant package (usable from Alexa), tested with three **MegaLight USB RGB strips**
-on a TTGO T-Display.
+- **Gateway:** an always-on classic ESP32 with a local web page, an HTTP API and a Home Assistant package
+  (usable from Alexa). Tested with three **MegaLight USB RGB strips** on a TTGO T-Display.
+- **Remote:** controls power, brightness and colour temperature from four buttons and a small OLED
+  (tested with the Tolifo Konway KW-300B Pro). A battery build sleeps between presses and reacts in about a second.
 
 > Unofficial and not affiliated with Tuya or Linklite. See [Disclaimer](#disclaimer).
 
 > **This is a fork** of [known0known/linklite-remote](https://github.com/known0known/linklite-remote), which did all the
-> reverse engineering and the original remote. The fork adds a
+> reverse engineering and the original remote. The fork, renamed to Linklite Gateway, adds a
 > [Wi-Fi gateway with web page and HTTP API](firmware/README.md#esp32-wi-fi-gateway), a
 > [TTGO T-Display build](firmware/README.md#ttgo-t-display-gateway), RGB strip support,
 > [phone presence](firmware/README.md#phone-presence-gateway-builds) and a
