@@ -7,6 +7,13 @@ in about a second.
 
 > Unofficial and not affiliated with Tuya or Linklite. See [Disclaimer](#disclaimer).
 
+> **This is a fork** of [known0known/linklite-remote](https://github.com/known0known/linklite-remote), which did all the
+> reverse engineering and the original remote. The fork adds a
+> [Wi-Fi gateway with web page and HTTP API](firmware/README.md#esp32-wi-fi-gateway), a
+> [TTGO T-Display build](firmware/README.md#ttgo-t-display-gateway), RGB strip support,
+> [phone presence](firmware/README.md#phone-presence-gateway-builds) and a
+> [Home Assistant package](firmware/README.md#home-assistant) (usable from Alexa).
+
 ## Why this exists
 
 The light came with **no remote**: brightness and colour temperature can only be changed from a phone app, so every
