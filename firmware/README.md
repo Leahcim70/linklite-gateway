@@ -36,6 +36,11 @@ pio run -e esp32s3_supermini_battery -t upload         # deep-sleep build
 | `src/mesh_prov.*` | provisioning crypto (ECDH, confirmation, device key) |
 | `src/mesh_crypto.*` | AES, AES-CCM, AES-CMAC (own implementation; the ESP32 mbedTLS build lacks CMAC), k1-k4 |
 | `src/store.*` | flash storage |
+| `src/gateway.*`, `src/gateway_server.h`, `src/gateway_page.h` | Wi-Fi gateway: HTTP API, login, embedded web page |
+| `src/tdisplay_ui.*`, `src/button.h`, `src/display_idle.h` | TTGO T-Display screen, two buttons, screen timeout |
+| `src/presence.*`, `src/rpa.h` | phone presence, resolving a phone's changing Bluetooth address |
+| `src/color.h` | RGB to Light HSL conversion |
+| `homeassistant/linklite.yaml` | Home Assistant package |
 | `hwtest/hwtest.cpp` | screen + button check |
 | `test/host/` | host tests against `../mac-tools/mesh.py` (`make esp-test` from the root) |
 | `tools/console.py`, `tools/serial_log.py` | USB console / log helpers |
